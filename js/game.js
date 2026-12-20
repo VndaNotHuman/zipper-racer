@@ -1,12 +1,12 @@
 (function () {
 'use strict';
 const VH = 180;
-const RACE_LEN = 402;
-const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 7950, LAUNCH_RPM = 5200;
-const WHEEL_R = 0.31, FINAL = 4.4, GRAV = 9.81;
-const GEARS = [3.4, 2.35, 1.75, 1.38, 1.12, 0.92];
+const RACE_LEN = 1000;
+const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 999999, LAUNCH_RPM = 5200;
+const WHEEL_R = 0.31, FINAL = 3.9, GRAV = 9.81;
+const GEARS = [3.2, 2.1, 1.5, 1.15, 0.9, 0.7];
 const SHIFT = { earlyMax: 5200, perfectMin: 6600, perfectMax: 7800 };
-const PXM = 5;
+const PXM = 11;
 const CAR_S = 2, CAR_W = 44, CAR_H = 15;
 const PLAYER_X = 60;
 const AI_GROUND = 142, PLAYER_GROUND = 172;
@@ -70,17 +70,17 @@ let save = loadSave();
 function torqueCurve(rpm) {
   if (rpm < 1000) return 0.75;
   if (rpm < 4500) return 0.75 + 0.25 * ((rpm - 1000) / 3500);
-  return 1 - 0.18 * ((rpm - 4500) / 3500);
+  return Math.max(0.35, 1 - 0.18 * ((rpm - 4500) / 3500));
 }
 const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
 function computeStats(up) {
-  const torque = 340 + up.engine * 25 + up.turbo * 30;
+  const torque = 620 + up.engine * 45 + up.turbo * 55;
   let hp = 0;
   for (let r = 1000; r <= MAX_RPM; r += 50) hp = Math.max(hp, hpAt(torque * torqueCurve(r), r));
   return {
     torque: torque, hp: hp,
     weight: 920 + up.engine * 8 + up.turbo * 6 + up.nitro * 5,
-    mu: 1.5 + up.tire * 0.08,
+    mu: 2.3 + up.tire * 0.1,
     eff: 0.88 + up.gearbox * 0.01,
     shiftTime: 0.16 - up.gearbox * 0.02,
     nitroPow: 0.18 + up.nitro * 0.05,
@@ -249,8 +249,8 @@ function drawCity(g, W, scroll, t) {
   const mx = Math.floor(W * 0.82);
   g.fillStyle = '#f4f0d0'; fillDisc(g, mx, 24, 8);
   g.fillStyle = '#d8d3a8'; g.fillRect(mx - 3, 22, 2, 2); g.fillRect(mx + 2, 27, 2, 2);
-  drawLayer(g, CITY_FAR, scroll * 0.08, W);
-  drawLayer(g, CITY_NEAR, scroll * 0.22, W);
+  drawLayer(g, CITY_FAR, scroll * 0.25, W);
+  drawLayer(g, CITY_NEAR, scroll * 0.55, W);
 }
 function drawPoles(g, W, sc) {
   for (let x = 40 - (sc % 180); x < W + 20; x += 180) {
@@ -281,7 +281,7 @@ function drawFinishLine(g, x) {
   for (let y = 118, i = 0; y < 176; y += 4, i++)
     for (let k = 0; k < 2; k++) { g.fillStyle = ((i + k) % 2) ? '#111' : '#fff'; g.fillRect(x + k * 3, y, 3, 4); }
   g.fillStyle = '#ffffff'; g.font = 'bold 8px monospace'; g.textAlign = 'center';
-  g.fillText('402m', x + 3, 110);
+  g.fillText('1km', x + 3, 110);
 }
 let parts = [];
 const FLAME = ['#ffffff', '#fff3a0', '#ffb02e', '#ff5a1f', '#7a2a10'];
@@ -359,14 +359,14 @@ function stepRunner(r, gas, nitroHeld, dt) {
       if (force > trac) { force = trac; r.slipping = true; }
     } else if (!gas) force = -400;
   }
-  const drag = 0.25 * r.v * r.v + 0.012 * s.weight * GRAV;
+  const drag = 0.12 * r.v * r.v + 0.012 * s.weight * GRAV;
   const mEff = s.weight * (1.04 + 0.0015 * ratio * ratio);
   const a = (force - (r.v > 0.01 ? drag : 0)) / mEff;
   r.v = Math.max(0, r.v + a * dt);
   if (r.finished) r.v = Math.max(0, r.v - (r.v * 0.5 + 2) * dt);
   r.dist += r.v * dt;
-  r.wheelAng += (r.v / WHEEL_R) * dt * 0.5;
-  if (r.rpm > MAX_RPM) r.rpm = MAX_RPM;
+  r.wheelAng += (r.v / WHEEL_R) * dt * 1.2;
+  if (r.rpm > 30000) r.rpm = 30000;
   r.top = Math.max(r.top, r.v * 3.6);
   if (r.boostTimer > 0) r.boostTimer -= dt;
   if (r.penaltyTimer > 0) r.penaltyTimer -= dt;
@@ -684,7 +684,7 @@ const Race = {
   effects(dt) {
     const p = this.p, ai = this.ai;
     const pex = PLAYER_X - 6, pey = PLAYER_GROUND - 10;
-    const aiX = PLAYER_X + (ai.dist - p.dist) * PXM, aex = aiX - 6, aey = AI_GROUND - 10;
+    const aiX = PLAYER_X + (ai.dist - p.dist) * 3.5, aex = aiX - 6, aey = AI_GROUND - 10;
     if (p.nitroOn) { for (let i = 0; i < 3; i++) nitroFlame(pex, pey); }
     else if (this.inp.gas && p.rpm > 5500 && Math.random() < dt * 40) flame(pex, pey, false);
     if (p.slipping && Math.random() < dt * 60) smoke(PLAYER_X + 14, PLAYER_GROUND - 2);
@@ -695,7 +695,7 @@ const Race = {
   },
   hud() {
     const p = this.p;
-    $('rpmFill').style.width = (p.rpm / MAX_RPM * 100) + '%';
+    $('rpmFill').style.width = Math.min(100, p.rpm / MAX_RPM * 100) + '%';
     $('rpmFill').classList.toggle('hot', p.rpm >= SHIFT.perfectMin);
     $('speedVal').textContent = Math.round(p.v * 3.6);
     $('gearVal').textContent = p.gear;
@@ -730,15 +730,15 @@ const Race = {
     const frontX = PLAYER_X + CAR_W * CAR_S;
     drawStartLine(g, frontX - sc);
     drawFinishLine(g, frontX + (RACE_LEN - p.dist) * PXM);
-    const aiX = PLAYER_X + (ai.dist - p.dist) * PXM;
+    const aiX = PLAYER_X + (ai.dist - p.dist) * 3.5;
     drawCar(g, aiX, AI_GROUND, CAR_S, ai.color, ai.rim, ai.wheelAng);
     drawCar(g, PLAYER_X, PLAYER_GROUND, CAR_S, COLORS[save.color].c, RIMS[save.rim], p.wheelAng);
     drawParts(g);
-    if (p.v > 25) {
-      g.fillStyle = 'rgba(255,255,255,0.25)';
-      for (let i = 0; i < 6; i++) {
-        const x = W - ((i * 53 + this.clock * p.v * 8) % (W + 40));
-        g.fillRect(Math.round(x), 119 + (i * 37) % 55, 12, 1);
+    if (p.v > 12) {
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let i = 0; i < 14; i++) {
+        const x = W - ((i * 53 + this.clock * p.v * 18) % (W + 40));
+        g.fillRect(Math.round(x), 119 + (i * 37) % 55, 28, 1);
       }
     }
   }
@@ -802,29 +802,4 @@ window.addEventListener('keydown', function (e) {
   else if (e.code === 'KeyN') Race.nitroDown();
 });
 window.addEventListener('keyup', function (e) {
-  if (e.code === 'Space') Race.gasUp();
-  else if (e.code === 'KeyN') Race.nitroUp();
-});
-document.addEventListener('touchmove', function (e) { if (!e.target.closest('.panel')) e.preventDefault(); }, { passive: false });
-document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
-document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-document.addEventListener('pointerdown', function () { Sound.init(); });
-document.addEventListener('visibilitychange', function () {
-  if (!Sound.ctx) return;
-  if (document.hidden) Sound.ctx.suspend(); else Sound.ctx.resume();
-});
-window.addEventListener('resize', resizeCanvases);
-window.addEventListener('orientationchange', function () { setTimeout(resizeCanvases, 200); });
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  SCENES[current].update(dt);
-  SCENES[current].draw();
-  requestAnimationFrame(frame);
-}
-resizeCanvases();
-updateMoney();
-go('menu');
-requestAnimationFrame(frame);
-})();
+  if (e.code === 'Space
