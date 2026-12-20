@@ -100,20 +100,18 @@ let save = loadSave();
 /* =====================================================
    3. STAT MOBIL & KURVA TORSI
    ===================================================== */
-function torqueCurve(rpm) {
-  if (rpm < 1000) return 0.75;
-  if (rpm < 4500) return 0.75 + 0.25 * ((rpm - 1000) / 3500);
-  return 1 - 0.18 * ((rpm - 4500) / 3500);
-}
-const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
 function computeStats(up) {
-  const torque = 150 + up.engine * 20 + up.turbo * 25;
-
-weight: 1100 + up.engine * 10 + up.turbo * 8 + up.nitro * 5,
-mu: 1.1 + up.tire * 0.08,
-eff: 0.85 + up.gearbox * 0.01,
-shiftTime: 0.30 - up.gearbox * 0.03,                             // tambahan tenaga nitro
-    nitroDur: 2.5 + up.nitro * 0.5                                 // lama nitro (detik)
+  const torque = 340 + up.engine * 25 + up.turbo * 30;
+  let hp = 0;
+  for (let r = 1000; r <= MAX_RPM; r += 50) hp = Math.max(hp, hpAt(torque * torqueCurve(r), r));
+  return {
+    torque: torque, hp: hp,
+    weight: 920 + up.engine * 8 + up.turbo * 6 + up.nitro * 5,
+    mu: 1.5 + up.tire * 0.08,
+    eff: 0.88 + up.gearbox * 0.01,
+    shiftTime: 0.16 - up.gearbox * 0.02,
+    nitroPow: 0.18 + up.nitro * 0.05,
+    nitroDur: 2.5 + up.nitro * 0.5
   };
 }
 
