@@ -108,7 +108,7 @@ function torqueCurve(rpm) {
 const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
 function computeStats(up) {
   const torque = 150 + up.engine * 20 + up.turbo * 25;
-...
+
 weight: 1100 + up.engine * 10 + up.turbo * 8 + up.nitro * 5,
 mu: 1.1 + up.tire * 0.08,
 eff: 0.85 + up.gearbox * 0.01,
