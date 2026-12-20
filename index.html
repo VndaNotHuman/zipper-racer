@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <!-- Viewport: kunci zoom & scroll, isi sampai ke notch/poni HP -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b1a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Zipper Racer</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============ PERINGATAN KALAU HP MASIH PORTRAIT ============ -->
+<div id="rotate-warning">
+  <div class="rotate-icon">&#x21BB;</div>
+  <p>PUTAR HP KAMU<br>KE LANDSCAPE DULU YA!</p>
+</div>
+
+<!-- ============ WADAH UTAMA GAME ============ -->
+<div id="app">
+
+  <!-- ========== 1. MENU UTAMA ========== -->
+  <section id="screen-menu" class="screen active">
+    <canvas id="menuCanvas" class="bg-canvas"></canvas>
+    <div class="menu-box">
+      <h1 class="title">ZIPPER<br><span>RACER</span></h1>
+      <div class="money-badge">UANG: $<span id="menuMoney">5000</span></div>
+      <div class="menu-buttons">
+        <button class="px-btn big green" data-action="go-race">RACE</button>
+        <button class="px-btn big blue" data-action="go-garage">GARAGE</button>
+        <button class="px-btn big orange" data-action="go-dyno">DYNO</button>
+      </div>
+    </div>
+    <!-- Tombol mute suara -->
+    <button id="btnMute" class="px-btn small mute-btn" data-action="toggle-mute">SUARA: ON</button>
+    <div class="version">v1.0 - pixel edition</div>
+  </section>
+
+  <!-- ========== 2. GARAGE ========== -->
+  <section id="screen-garage" class="screen">
+    <canvas id="garageCanvas" class="bg-canvas"></canvas>
+
+    <!-- Bar atas: tombol kembali + uang -->
+    <div class="top-bar">
+      <button class="px-btn small" data-action="go-menu">&lt; MENU</button>
+      <div class="screen-title">GARAGE</div>
+      <div class="money-badge small">$<span id="garageMoney">5000</span></div>
+    </div>
+
+    <!-- Panel kiri: stat mobil -->
+    <div class="panel panel-left">
+      <h3>STAT MOBIL</h3>
+      <div class="stat-row"><span>HP</span><b id="statHp">0</b></div>
+      <div class="stat-row"><span>TORSI</span><b id="statTorque">0</b></div>
+      <div class="stat-row"><span>BERAT</span><b id="statWeight">0</b></div>
+
+      <h3>WARNA</h3>
+      <div id="colorList" class="swatch-list"></div>
+
+      <h3>VELG</h3>
+      <div id="rimList" class="swatch-list"></div>
+    </div>
+
+    <!-- Panel kanan: daftar upgrade -->
+    <div class="panel panel-right">
+      <h3>UPGRADE</h3>
+      <div id="upgradeList" class="upgrade-list"></div>
+    </div>
+  </section>
+
+  <!-- ========== 3. DYNO ========== -->
+  <section id="screen-dyno" class="screen">
+    <canvas id="dynoCanvas" class="bg-canvas"></canvas>
+
+    <div class="top-bar">
+      <button class="px-btn small" data-action="go-menu">&lt; MENU</button>
+      <div class="screen-title">DYNO TEST</div>
+      <div class="money-badge small">$<span id="dynoMoney">5000</span></div>
+    </div>
+
+    <!-- Hasil dyno -->
+    <div class="dyno-info">
+      <div>HP MAKS: <b id="dynoMaxHp">-</b></div>
+      <div>TORSI MAKS: <b id="dynoMaxTq">-</b></div>
+      <div>RPM: <b id="dynoRpm">0</b></div>
+    </div>
+
+    <button id="btnDynoTest" class="px-btn big red dyno-btn" data-action="dyno-start">TES DYNO</button>
+  </section>
+
+  <!-- ========== 4. RACE ========== -->
+  <section id="screen-race" class="screen">
+    <canvas id="raceCanvas" class="bg-canvas"></canvas>
+
+    <!-- Tombol keluar race -->
+    <button class="px-btn small race-exit" data-action="race-exit">X</button>
+
+    <!-- Lampu start Christmas tree: 3 kuning lalu hijau -->
+    <div id="tree">
+      <div class="lamp" id="lamp1"></div>
+      <div class="lamp" id="lamp2"></div>
+      <div class="lamp" id="lamp3"></div>
+      <div class="lamp green" id="lampGreen"></div>
+    </div>
+
+    <!-- HUD: RPM, speed, gear, jarak, boost -->
+    <div id="hud">
+      <div class="hud-block hud-rpm">
+        <div class="hud-label">RPM</div>
+        <div id="rpmBar">
+          <div id="rpmFill"></div>
+          <div id="rpmRedZone"></div>
+        </div>
+      </div>
+      <div class="hud-block hud-speed">
+        <b id="speedVal">0</b><small>km/h</small>
+      </div>
+      <div class="hud-block hud-gear">
+        <div class="hud-label">GEAR</div>
+        <b id="gearVal">1</b>
+      </div>
+      <div class="hud-block hud-dist">
+        <div class="hud-label">JARAK</div>
+        <b id="distVal">0</b><small>/402 m</small>
+      </div>
+      <div class="hud-block hud-boost">
+        <div class="hud-label">BOOST</div>
+        <div id="boostBar"><div id="boostFill"></div></div>
+      </div>
+    </div>
+
+    <!-- Tulisan pop-up: PERFECT SHIFT, FALSE START, dll -->
+    <div id="raceMsg"></div>
+
+    <!-- Tombol kontrol sentuh -->
+    <button id="btnNitro" class="ctrl-btn nitro">NITRO</button>
+    <button id="btnShift" class="ctrl-btn shift">SHIFT</button>
+    <button id="btnGas" class="ctrl-btn gas">GAS</button>
+  </section>
+
+  <!-- ========== 5. HASIL / TIMESLIP ========== -->
+  <section id="screen-result" class="screen">
+    <canvas id="resultCanvas" class="bg-canvas"></canvas>
+    <div class="slip">
+      <h2 id="slipResult" class="slip-result">MENANG</h2>
+      <div class="slip-row"><span>REAKSI</span><b id="slipReaction">0.000 s</b></div>
+      <div class="slip-row"><span>WAKTU 402m</span><b id="slipTime">0.00 s</b></div>
+      <div class="slip-row"><span>TOP SPEED</span><b id="slipTopSpeed">0 km/h</b></div>
+      <div class="slip-row"><span>HADIAH</span><b id="slipReward">$0</b></div>
+      <div class="slip-buttons">
+        <button class="px-btn green" data-action="race-again">RACE LAGI</button>
+        <button class="px-btn blue" data-action="go-menu">MENU</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<!-- Script game (file ke-3, nanti dikirim) -->
+<script src="js/game.js"></script>
+</body>
+</html>
