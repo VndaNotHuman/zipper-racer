@@ -24,9 +24,9 @@
    ===================================================== */
 const VH = 180;                 // tinggi resolusi internal canvas (pixel)
 const RACE_LEN = 402;           // panjang drag (meter)
-const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 7950, LAUNCH_RPM = 4500;
-const WHEEL_R = 0.31, FINAL = 4.9, GRAV = 9.81;
-const GEARS = [3.0, 2.0, 1.45, 1.12, 0.9, 0.75];            // rasio gigi 1-6
+const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 7950, LAUNCH_RPM = 5200;
+const WHEEL_R = 0.31, FINAL = 4.4, GRAV = 9.81;
+const GEARS = [3.4, 2.35, 1.75, 1.38, 1.12, 0.92];
 const SHIFT = { earlyMax: 5200, perfectMin: 6600, perfectMax: 7800 }; // zona shift (RPM)
 const PXM = 5;                  // pixel layar per meter (saat race)
 const CAR_S = 2, CAR_W = 44, CAR_H = 15;   // skala & ukuran sprite mobil
@@ -78,7 +78,7 @@ function shade(hex, amt) {                       // gelapin / terangin warna hex
    ===================================================== */
 const SAVE_KEY = 'zipperRacerSave_v1';
 function defaultSave() {
-  return { money: 5000, color: 0, rim: 0, mute: false,
+  return { money: 999999, color: 0, rim: 0, mute: false,
            up: { engine: 0, turbo: 0, tire: 0, gearbox: 0, nitro: 0 } };
 }
 function loadSave() {
@@ -100,23 +100,19 @@ let save = loadSave();
 /* =====================================================
    3. STAT MOBIL & KURVA TORSI
    ===================================================== */
-function torqueCurve(rpm) {                       // bentuk kurva torsi (0..1)
-  if (rpm < 1000) return 0.5;
-  if (rpm < 4500) return 0.55 + 0.45 * ((rpm - 1000) / 3500);
-  return 1 - 0.28 * ((rpm - 4500) / 3500);
+function torqueCurve(rpm) {
+  if (rpm < 1000) return 0.75;
+  if (rpm < 4500) return 0.75 + 0.25 * ((rpm - 1000) / 3500);
+  return 1 - 0.18 * ((rpm - 4500) / 3500);
 }
 const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
 function computeStats(up) {
-  const torque = 150 + up.engine * 20 + up.turbo * 25;     // torsi puncak (Nm)
-  let hp = 0;
-  for (let r = 1000; r <= MAX_RPM; r += 50) hp = Math.max(hp, hpAt(torque * torqueCurve(r), r));
-  return {
-    torque: torque, hp: hp,
-    weight: 1100 + up.engine * 10 + up.turbo * 8 + up.nitro * 5,   // kg
-    mu: 1.1 + up.tire * 0.08,                                      // grip ban
-    eff: 0.85 + up.gearbox * 0.01,                                 // efisiensi transmisi
-    shiftTime: 0.30 - up.gearbox * 0.03,                           // lama pindah gigi (detik)
-    nitroPow: 0.18 + up.nitro * 0.05,                              // tambahan tenaga nitro
+  const torque = 150 + up.engine * 20 + up.turbo * 25;
+...
+weight: 1100 + up.engine * 10 + up.turbo * 8 + up.nitro * 5,
+mu: 1.1 + up.tire * 0.08,
+eff: 0.85 + up.gearbox * 0.01,
+shiftTime: 0.30 - up.gearbox * 0.03,                             // tambahan tenaga nitro
     nitroDur: 2.5 + up.nitro * 0.5                                 // lama nitro (detik)
   };
 }
@@ -416,7 +412,7 @@ function stepRunner(r, gas, nitroHeld, dt) {
       if (force > trac) { force = trac; r.slipping = true; }
     } else if (!gas) force = -400;                 // rem mesin
   }
-  const drag = 0.39 * r.v * r.v + 0.015 * s.weight * GRAV;
+  const drag = 0.25 * r.v * r.v + 0.012 * s.weight * GRAV;
   const mEff = s.weight * (1.04 + 0.0015 * ratio * ratio);
   const a = (force - (r.v > 0.01 ? drag : 0)) / mEff;
   r.v = Math.max(0, r.v + a * dt);
