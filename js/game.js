@@ -802,4 +802,4 @@ window.addEventListener('keydown', function (e) {
   else if (e.code === 'KeyN') Race.nitroDown();
 });
 window.addEventListener('keyup', function (e) {
-  if (e.code === 'Space
+  if (e.code === 'Space') Race.gasUp();
