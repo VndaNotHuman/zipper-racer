@@ -1,8 +1,8 @@
 (function () {
 'use strict';
 const VH = 180;
-const RACE_LEN = 402;
-const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 7950, LAUNCH_RPM = 5200;
+const RACE_LEN = 1000;
+const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 999999, LAUNCH_RPM = 5200;
 const WHEEL_R = 0.31, FINAL = 3.9, GRAV = 9.81;
 const GEARS = [3.2, 2.1, 1.5, 1.15, 0.9, 0.7];
 const SHIFT = { earlyMax: 5200, perfectMin: 6600, perfectMax: 7800 };
@@ -70,7 +70,7 @@ let save = loadSave();
 function torqueCurve(rpm) {
   if (rpm < 1000) return 0.75;
   if (rpm < 4500) return 0.75 + 0.25 * ((rpm - 1000) / 3500);
-  return 1 - 0.18 * ((rpm - 4500) / 3500);
+  return Math.max(0.35, 1 - 0.18 * ((rpm - 4500) / 3500));
 }
 const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
 function computeStats(up) {
@@ -281,7 +281,7 @@ function drawFinishLine(g, x) {
   for (let y = 118, i = 0; y < 176; y += 4, i++)
     for (let k = 0; k < 2; k++) { g.fillStyle = ((i + k) % 2) ? '#111' : '#fff'; g.fillRect(x + k * 3, y, 3, 4); }
   g.fillStyle = '#ffffff'; g.font = 'bold 8px monospace'; g.textAlign = 'center';
-  g.fillText('402m', x + 3, 110);
+  g.fillText('1km', x + 3, 110);
 }
 let parts = [];
 const FLAME = ['#ffffff', '#fff3a0', '#ffb02e', '#ff5a1f', '#7a2a10'];
@@ -366,7 +366,7 @@ function stepRunner(r, gas, nitroHeld, dt) {
   if (r.finished) r.v = Math.max(0, r.v - (r.v * 0.5 + 2) * dt);
   r.dist += r.v * dt;
   r.wheelAng += (r.v / WHEEL_R) * dt * 1.2;
-  if (r.rpm > MAX_RPM) r.rpm = MAX_RPM;
+  if (r.rpm > 30000) r.rpm = 30000;
   r.top = Math.max(r.top, r.v * 3.6);
   if (r.boostTimer > 0) r.boostTimer -= dt;
   if (r.penaltyTimer > 0) r.penaltyTimer -= dt;
@@ -695,7 +695,7 @@ const Race = {
   },
   hud() {
     const p = this.p;
-    $('rpmFill').style.width = (p.rpm / MAX_RPM * 100) + '%';
+    $('rpmFill').style.width = Math.min(100, p.rpm / MAX_RPM * 100) + '%';
     $('rpmFill').classList.toggle('hot', p.rpm >= SHIFT.perfectMin);
     $('speedVal').textContent = Math.round(p.v * 3.6);
     $('gearVal').textContent = p.gear;
