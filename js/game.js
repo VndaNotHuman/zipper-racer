@@ -413,4 +413,520 @@ function stepRunner(r, gas, nitroHeld, dt) {
       if (r.penaltyTimer > 0) mult *= 0.82;        // penalti shift jelek
       force = s.torque * torqueCurve(r.rpm) * ratio * s.eff / WHEEL_R * mult;
       const trac = s.mu * s.weight * GRAV * 0.65;  // batas grip ban
-      if (force > trac
+      if (force > trac) { force = trac; r.slipping = true; }
+    } else if (!gas) force = -400;                 // rem mesin
+  }
+  const drag = 0.39 * r.v * r.v + 0.015 * s.weight * GRAV;
+  const mEff = s.weight * (1.04 + 0.0015 * ratio * ratio);
+  const a = (force - (r.v > 0.01 ? drag : 0)) / mEff;
+  r.v = Math.max(0, r.v + a * dt);
+  if (r.finished) r.v = Math.max(0, r.v - (r.v * 0.5 + 2) * dt);   // ngerem pelan abis finish
+  r.dist += r.v * dt;
+  r.wheelAng += (r.v / WHEEL_R) * dt * 0.5;
+  if (r.rpm > MAX_RPM) r.rpm = MAX_RPM;
+  r.top = Math.max(r.top, r.v * 3.6);
+  if (r.boostTimer > 0) r.boostTimer -= dt;
+  if (r.penaltyTimer > 0) r.penaltyTimer -= dt;
+}
+function markFinish(r, tRace, dt) {               // catat waktu finish (diinterpolasi biar akurat)
+  if (!r.finished && r.dist >= RACE_LEN) {
+    const over = r.dist - RACE_LEN, step = Math.max(1e-6, r.v * dt);
+    r.finishT = tRace - clamp(over / step, 0, 1) * dt;
+    r.finished = true;
+  }
+}
+// --- AI: kadang perfect, kadang telat, kadang kecepetan ---
+function pickAiShift() {
+  const x = Math.random();
+  if (x < 0.40) return rand(6700, 7600);           // perfect
+  if (x < 0.62) return rand(7880, 7920);           // telat
+  if (x < 0.77) return rand(4500, 5100);           // kecepetan
+  return rand(5400, 6500);                         // biasa aja
+}
+function makeAiStats(p) {                          // AI seimbang sama mobil pemain (+/- 5%)
+  return { torque: p.torque * rand(0.95, 1.05), weight: p.weight * rand(0.98, 1.03), mu: p.mu, eff: p.eff,
+           shiftTime: p.shiftTime + 0.02, nitroPow: p.nitroPow, nitroDur: p.nitroDur };
+}
+
+/* =====================================================
+   8. UI HELPER
+   ===================================================== */
+const cv = { menu: $('menuCanvas'), garage: $('garageCanvas'), dyno: $('dynoCanvas'), race: $('raceCanvas'), result: $('resultCanvas') };
+const ctx = {};
+for (const k in cv) ctx[k] = cv[k].getContext('2d');
+
+function resizeCanvases() {
+  const asp = window.innerWidth / Math.max(1, window.innerHeight);
+  for (const k in cv) { cv[k].height = VH; cv[k].width = Math.max(160, Math.round(VH * asp)); ctx[k].imageSmoothingEnabled = false; }
+  if (Garage.layout) Garage.layout();
+}
+function updateMoney() { ['menuMoney', 'garageMoney', 'dynoMoney'].forEach(function (id) { $(id).textContent = save.money; }); }
+function updateMuteBtn() { $('btnMute').textContent = 'SUARA: ' + (save.mute ? 'OFF' : 'ON'); }
+let toastEl = null, toastTimer = 0;
+function toast(msg) {
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.style.cssText = 'position:absolute;left:50%;bottom:12%;transform:translateX(-50%);z-index:50;background:#000;color:#ffd43b;border:3px solid #ffd43b;padding:6px 12px;font-size:14px;pointer-events:none;white-space:nowrap';
+    $('app').appendChild(toastEl);
+  }
+  toastEl.textContent = msg; toastEl.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.style.display = 'none'; }, 1400);
+}
+function showMsg(text, cls) {                      // tulisan pop-up di race
+  const el = $('raceMsg'); el.className = ''; void el.offsetWidth;
+  el.textContent = text; el.className = cls + ' show';
+}
+
+/* =====================================================
+   9. SCENE MENU
+   ===================================================== */
+const Menu = {
+  t: 0,
+  enter() { updateMuteBtn(); },
+  update(dt) { this.t += dt; },
+  draw() {
+    const g = ctx.menu, W = cv.menu.width;
+    drawCity(g, W, this.t * 40, this.t);
+    drawRoad(g, W, this.t * 160);
+    const x = ((this.t * 70) % (W + 140)) - 100;   // mobil lewat pelan-pelan
+    drawCar(g, x, PLAYER_GROUND, 2, COLORS[save.color].c, RIMS[save.rim], this.t * 12);
+  }
+};
+
+/* =====================================================
+   10. SCENE GARAGE
+   ===================================================== */
+const Garage = {
+  t: 0, cxFrac: 0.5,
+  layout() {                                       // cari titik tengah antara panel kiri & kanan
+    const l = document.querySelector('.panel-left').getBoundingClientRect();
+    const r = document.querySelector('.panel-right').getBoundingClientRect();
+    if (l.width > 0 && r.width > 0) this.cxFrac = ((l.right + r.left) / 2) / window.innerWidth;
+  },
+  enter() { this.layout(); this.buildAll(); },
+  buildAll() { this.buildSwatches(); this.buildUpgrades(); this.refreshStats(); updateMoney(); },
+  refreshStats() {
+    const st = computeStats(save.up);
+    $('statHp').textContent = Math.round(st.hp) + ' HP';
+    $('statTorque').textContent = Math.round(st.torque) + ' Nm';
+    $('statWeight').textContent = Math.round(st.weight) + ' kg';
+  },
+  buildSwatches() {
+    const cl = $('colorList'), rl = $('rimList');
+    cl.innerHTML = ''; rl.innerHTML = '';
+    COLORS.forEach(function (c, i) {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (i === save.color ? ' selected' : '');
+      b.style.background = c.c; b.style.padding = '0'; b.setAttribute('aria-label', c.n);
+      b.onclick = function () { save.color = i; writeSave(); Sound.tone(700, 0.05, 'square', 0.08); Garage.buildSwatches(); };
+      cl.appendChild(b);
+    });
+    RIMS.forEach(function (r, i) {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (i === save.rim ? ' selected' : '');
+      b.style.background = r.c; b.style.padding = '0'; b.setAttribute('aria-label', r.n);
+      b.onclick = function () { save.rim = i; writeSave(); Sound.tone(700, 0.05, 'square', 0.08); Garage.buildSwatches(); };
+      rl.appendChild(b);
+    });
+  },
+  buildUpgrades() {
+    const list = $('upgradeList'); list.innerHTML = '';
+    UPGRADES.forEach(function (u) {
+      const lvl = save.up[u.id], maxed = lvl >= MAX_LVL, price = upgradePrice(u, lvl);
+      let pips = '';
+      for (let i = 0; i < MAX_LVL; i++) pips += '<span class="pip' + (i < lvl ? ' on' : '') + '"></span>';
+      const row = document.createElement('div'); row.className = 'upgrade-item';
+      row.innerHTML = '<div class="up-info"><span>' + u.name + ' Lv' + lvl + '/' + MAX_LVL + '</span><div class="up-pips">' + pips + '</div><small>' + u.desc + '</small></div>';
+      const btn = document.createElement('button');
+      btn.className = 'px-btn up-btn' + (!maxed && save.money >= price ? ' green' : '');
+      btn.textContent = maxed ? 'MAX' : '$' + price; btn.disabled = maxed;
+      btn.onclick = function () { Garage.buy(u); };
+      row.appendChild(btn); list.appendChild(row);
+    });
+  },
+  buy(u) {
+    const lvl = save.up[u.id];
+    if (lvl >= MAX_LVL) return;
+    const price = upgradePrice(u, lvl);
+    if (save.money < price) { Sound.tone(150, 0.25, 'sawtooth', 0.12, 90); toast('Uang kurang, bro!'); return; }
+    save.money -= price; save.up[u.id] = lvl + 1; writeSave();
+    Sound.tone(600, 0.08, 'square', 0.1, 1200); setTimeout(function () { Sound.tone(900, 0.12, 'square', 0.1, 1500); }, 90);
+    toast(u.name + ' naik ke Lv' + (lvl + 1) + '!');
+    this.buildAll();
+  },
+  update(dt) { this.t += dt; },
+  draw() {
+    const g = ctx.garage, W = cv.garage.width, cx = Math.round(W * this.cxFrac), t = this.t;
+    g.fillStyle = '#22223a'; g.fillRect(0, 0, W, 128);                 // tembok bata
+    g.fillStyle = '#181829';
+    for (let y = 0; y < 128; y += 8) { g.fillRect(0, y, W, 1); const off = ((y / 8) % 2) * 8; for (let x = -off; x < W; x += 16) g.fillRect(x, y, 1, 8); }
+    g.fillStyle = '#2b2b3d'; g.fillRect(0, 128, W, 52);                // lantai
+    g.fillStyle = '#202030'; g.fillRect(0, 128, W, 2);
+    for (let x = 0; x < W; x += 28) g.fillRect(x, 130, 1, 50);
+    g.fillStyle = '#444'; g.fillRect(cx - 1, 0, 2, 16);                // lampu gantung
+    g.fillStyle = '#888'; g.fillRect(cx - 10, 16, 20, 4);
+    g.fillStyle = '#fff6b0'; g.fillRect(cx - 8, 20, 16, 2);
+    g.globalAlpha = 0.07; g.fillStyle = '#fff6b0';
+    g.fillRect(cx - 14, 22, 28, 30); g.fillRect(cx - 24, 52, 48, 40); g.fillRect(cx - 36, 92, 72, 36);
+    g.globalAlpha = 1;
+    g.textAlign = 'center'; g.font = 'bold 16px "Courier New", monospace';   // papan neon
+    g.globalAlpha = Math.sin(t * 3) > -0.9 ? 1 : 0.5;
+    g.fillStyle = '#7a1a6a'; g.fillText('ZIPPER GARAGE', cx + 1, 47);
+    g.fillStyle = '#ff4fd8'; g.fillText('ZIPPER GARAGE', cx, 46);
+    g.globalAlpha = 1;
+    const s = W >= 380 ? 3 : 2;                                        // mobil besar di tengah
+    g.fillStyle = '#4a4a6a'; g.fillRect(cx - (CAR_W * s) / 2 - 12, 150, CAR_W * s + 24, 5);
+    g.fillStyle = '#7a7aa0'; g.fillRect(cx - (CAR_W * s) / 2 - 12, 150, CAR_W * s + 24, 1);
+    drawCar(g, cx - (CAR_W * s) / 2, 150, s, COLORS[save.color].c, RIMS[save.rim], t * 2);
+  }
+};
+
+/* =====================================================
+   11. SCENE DYNO
+   ===================================================== */
+const Dyno = {
+  state: 'idle', t: 0, rpm: IDLE, stats: null, maxHp: 0, maxTq: 0, curveTo: 1500, ang: 0, drum: 0, endT: 0,
+  enter() {
+    Sound.init(); this.stats = computeStats(save.up);
+    this.state = 'idle'; this.rpm = IDLE; this.curveTo = 1500; parts = [];
+    $('dynoMaxHp').textContent = '-'; $('dynoMaxTq').textContent = '-'; $('dynoRpm').textContent = IDLE;
+    const b = $('btnDynoTest'); b.disabled = false; b.textContent = 'TES DYNO';
+  },
+  leave() { Sound.engineStop(); this.state = 'idle'; parts = []; },
+  start() {
+    if (this.state === 'run' || this.state === 'hold' || this.state === 'cool') return;
+    Sound.init(); Sound.engineStart();
+    this.stats = computeStats(save.up);
+    this.state = 'run'; this.t = 0; this.curveTo = 1500; this.maxHp = 0; this.maxTq = 0;
+    const b = $('btnDynoTest'); b.disabled = true; b.textContent = 'TES...';
+  },
+  update(dt) {
+    const DUR = 6.5, st = this.stats;
+    if (this.state === 'run') {
+      this.t += dt; this.rpm = 1500 + (MAX_RPM - 1500) * Math.min(1, this.t / DUR);
+      this.curveTo = this.rpm;
+      const tq = st.torque * torqueCurve(this.rpm);
+      this.maxTq = Math.max(this.maxTq, tq); this.maxHp = Math.max(this.maxHp, hpAt(tq, this.rpm));
+      $('dynoMaxHp').textContent = Math.round(this.maxHp) + ' HP';
+      $('dynoMaxTq').textContent = Math.round(this.maxTq) + ' Nm';
+      if (this.t >= DUR) { this.state = 'hold'; this.endT = 0; }
+    } else if (this.state === 'hold') {
+      this.endT += dt; this.rpm = MAX_RPM - Math.random() * 120;           // mentok limiter
+      if (this.endT > 0.6) { this.state = 'cool'; this.endT = 0; }
+    } else if (this.state === 'cool') {
+      this.endT += dt; this.rpm += (IDLE - this.rpm) * Math.min(1, dt * 3);
+      if (this.endT > 1.5) {
+        this.state = 'done'; Sound.engineStop();
+        const b = $('btnDynoTest'); b.disabled = false; b.textContent = 'TES LAGI';
+      }
+    } else if (this.state === 'idle') this.rpm = IDLE + Math.sin(performance.now() / 90) * 15;
+    Sound.engineSet(this.rpm, (this.state === 'run' || this.state === 'hold') ? 1 : 0.1);
+    $('dynoRpm').textContent = Math.round(this.rpm);
+
+    // api knalpot
+    const s = cv.dyno.width >= 380 ? 3 : 2, ex = 34 - 2 * s - 1, ey = 148 - 5 * s;
+    if (this.state === 'run' || this.state === 'hold') {
+      const rate = this.rpm > 4000 ? (this.rpm / 8000) * 70 : 0;
+      if (Math.random() < rate * dt) flame(ex, ey, this.state === 'hold');
+      if (this.state === 'hold' && Math.random() < 0.5) flame(ex, ey, true);
+    } else if (this.state === 'cool' && Math.random() < dt * 12) flame(ex, ey, true);   // pop-pop
+    updateParts(dt);
+    this.ang += (this.rpm / 60) * dt * 0.6; this.drum += (this.rpm / 60) * dt * 1.5;
+  },
+  draw() {
+    const g = ctx.dyno, W = cv.dyno.width, st = this.stats || computeStats(save.up);
+    const s = W >= 380 ? 3 : 2, left = 34, ground = 148;
+    g.fillStyle = '#0a0a18'; g.fillRect(0, 0, W, VH);
+    g.fillStyle = '#12122a';
+    for (let x = 0; x < W; x += 20) g.fillRect(x, 0, 1, ground);
+    for (let y = 0; y < ground; y += 20) g.fillRect(0, y, W, 1);
+    g.fillStyle = '#1c1c2e'; g.fillRect(0, ground, W, VH - ground);
+    const wx = left + 9 * s;                                           // roller dyno di bawah ban belakang
+    g.fillStyle = '#555'; g.fillRect(wx - 16, ground, 32, 10);
+    g.fillStyle = '#888'; g.fillRect(wx - 16, ground, 32, 1);
+    g.fillStyle = '#333';
+    for (let i = 0; i < 4; i++) g.fillRect(wx - 16 + ((i * 8 + Math.floor(this.drum * 8)) % 32), ground + 2, 2, 7);
+    drawCar(g, left, ground, s, COLORS[save.color].c, RIMS[save.rim], this.ang);
+    drawParts(g);
+    // grafik HP & torsi
+    const gx = Math.max(left + CAR_W * s + 12, Math.round(W * 0.5)), gw = W - gx - 8, gy = 34, gh = 104;
+    g.fillStyle = '#05050f'; g.fillRect(gx - 2, gy - 2, gw + 4, gh + 4);
+    g.fillStyle = '#3a3a7a'; g.fillRect(gx - 2, gy - 2, gw + 4, 1); g.fillRect(gx - 2, gy + gh + 1, gw + 4, 1);
+    g.fillRect(gx - 2, gy - 2, 1, gh + 4); g.fillRect(gx + gw + 1, gy - 2, 1, gh + 4);
+    g.fillStyle = '#15153a';
+    for (let i = 1; i < 4; i++) g.fillRect(gx, gy + Math.round(gh * i / 4), gw, 1);
+    const ymax = Math.max(st.hp, st.torque) * 1.12;
+    const X = function (r) { return gx + Math.round((r - 1000) / 7000 * gw); };
+    const Y = function (v) { return gy + gh - Math.round(v / ymax * gh); };
+    g.font = 'bold 8px monospace'; g.textAlign = 'center'; g.fillStyle = '#8888aa';
+    [2, 4, 6, 8].forEach(function (k) { g.fillText(k + 'k', X(k * 1000), gy + gh + 11); });
+    if (this.state !== 'idle') {
+      for (let r = 1500; r <= this.curveTo; r += 75) {
+        const tq = st.torque * torqueCurve(r);
+        g.fillStyle = '#4dd0ff'; g.fillRect(X(r), Y(tq), 2, 2);
+        g.fillStyle = '#ff9f1c'; g.fillRect(X(r), Y(hpAt(tq, r)), 2, 2);
+      }
+      if (this.state === 'run') { g.fillStyle = '#ffffff'; g.fillRect(X(this.curveTo), gy, 1, gh); }
+    }
+    g.textAlign = 'left'; g.fillStyle = '#ff9f1c'; g.fillText('HP', gx + 4, gy + 10);
+    g.fillStyle = '#4dd0ff'; g.fillText('TORSI', gx + 24, gy + 10);
+  }
+};
+   /* =====================================================
+   12. SCENE RACE
+   ===================================================== */
+const Race = {
+  state: 'idle', clock: 0, goClock: 0, greenWall: 0, endTimer: 0, reaction: null, nitroPrev: false,
+  p: null, ai: null, inp: { gas: false, nitro: false }, sched: [], lampOn: [], greenAt: 3,
+  enter() {
+    Sound.init();
+    const ps = computeStats(save.up);
+    this.p = newRunner(ps);
+    const ai = newRunner(makeAiStats(ps));
+    let ci; do { ci = Math.floor(Math.random() * COLORS.length); } while (ci === save.color);
+    ai.color = COLORS[ci].c; ai.rim = RIMS[Math.floor(Math.random() * RIMS.length)];
+    ai.reactDelay = rand(0.12, 0.35); ai.shiftAt = pickAiShift();
+    ai.nitroPlan = Math.random() < 0.8; ai.nitroAt = rand(60, 200);
+    this.ai = ai; parts = [];
+    this.clock = 0; this.state = 'wait'; this.reaction = null; this.endTimer = 0; this.nitroPrev = false;
+    this.inp = { gas: false, nitro: false };
+    this.sched = [1.2, 1.8, 2.4]; this.lampOn = [false, false, false]; this.greenAt = 3.0 + rand(0, 0.5);
+    ['lamp1', 'lamp2', 'lamp3', 'lampGreen'].forEach(function (id) { $(id).classList.remove('on'); });
+    $('rpmRedZone').style.width = ((MAX_RPM - SHIFT.perfectMin) / MAX_RPM * 100) + '%';
+    this.hud(); showMsg('SIAP-SIAP!', 'info');
+    Sound.engineStart();
+  },
+  leave() {
+    Sound.engineStop(); Sound.nitroStop();
+    ['btnGas', 'btnShift', 'btnNitro'].forEach(function (id) { $(id).classList.remove('pressed'); });
+    this.inp = { gas: false, nitro: false };
+  },
+  // --- input dari tombol ---
+  gasDown() {
+    if (current !== 'race') return;
+    this.inp.gas = true;
+    if (this.state === 'wait') this.falseStart();                                   // gas sebelum hijau
+    else if (this.state === 'run' && this.reaction === null) this.reaction = (performance.now() - this.greenWall) / 1000;
+  },
+  gasUp() { this.inp.gas = false; },
+  nitroDown() { if (current === 'race') this.inp.nitro = true; },
+  nitroUp() { this.inp.nitro = false; },
+  shift() {
+    if (current !== 'race' || this.state !== 'run' || this.p.finished) return;
+    const kind = doShift(this.p);
+    if (!kind) return;
+    Sound.shiftSfx(kind);
+    const ex = PLAYER_X - 6, ey = PLAYER_GROUND - 10;
+    if (kind === 'perfect') { showMsg('PERFECT SHIFT!', 'perfect'); for (let i = 0; i < 12; i++) flame(ex, ey, true); }
+    else if (kind === 'early') showMsg('KECEPETAN!', 'bad');
+    else if (kind === 'late') showMsg('TELAT!', 'bad');
+  },
+  falseStart() {
+    this.state = 'fs'; this.endTimer = 0;
+    showMsg('FALSE START!', 'fs'); Sound.tone(120, 0.5, 'sawtooth', 0.15, 60);
+  },
+  update(dt) {
+    this.clock += dt;
+    const p = this.p, ai = this.ai, inp = this.inp;
+    if (this.state === 'wait') {                                // lampu Christmas tree
+      for (let i = 0; i < 3; i++) if (!this.lampOn[i] && this.clock >= this.sched[i]) {
+        this.lampOn[i] = true; $('lamp' + (i + 1)).classList.add('on'); Sound.tone(520, 0.12, 'square', 0.1);
+      }
+      if (this.clock >= this.greenAt) {
+        this.state = 'run'; this.goClock = this.clock; this.greenWall = performance.now();
+        $('lampGreen').classList.add('on'); Sound.tone(880, 0.25, 'square', 0.12); showMsg('GO!', 'perfect');
+      }
+      stepRunner(p, false, false, dt);
+    } else if (this.state === 'run' || this.state === 'done') {
+      const tRace = this.clock - this.goClock;
+      stepRunner(p, inp.gas, inp.nitro, dt);
+      const aiGas = tRace >= ai.reactDelay;                      // AI
+      const aiNit = aiGas && ai.nitroPlan && ai.dist >= ai.nitroAt && !ai.finished;
+      stepRunner(ai, aiGas, aiNit, dt);
+      if (aiGas && !ai.finished && ai.shiftTimer <= 0 && ai.gear < 6 && ai.rpm >= ai.shiftAt) { doShift(ai); ai.shiftAt = pickAiShift(); }
+      markFinish(p, tRace, dt); markFinish(ai, tRace, dt);
+      if (this.state === 'run') {
+        if (p.finished) { this.state = 'done'; this.endTimer = 0; showMsg('FINISH!', 'info'); Sound.tone(1000, 0.3, 'square', 0.12); }
+        else if (tRace > 50) { this.finishRace(false); return; }
+        else if (p.rpm >= 7900 && !p.warned && p.shiftTimer <= 0 && p.gear < 6) { p.warned = true; showMsg('SHIFT!!', 'bad'); }
+      } else {
+        this.endTimer += dt;
+        if (this.endTimer >= 2.0) { this.finishRace(false); return; }
+      }
+    } else if (this.state === 'fs') {
+      this.endTimer += dt;
+      if (this.endTimer >= 1.4) { this.finishRace(true); return; }
+    }
+    this.effects(dt); this.hud();
+    if (p.nitroOn && !this.nitroPrev) Sound.nitroStart();
+    if (!p.nitroOn && this.nitroPrev) Sound.nitroStop();
+    this.nitroPrev = p.nitroOn;
+    Sound.engineSet(p.rpm, this.state === 'fs' ? 0.1 : (p.shiftTimer > 0 ? 0.1 : (inp.gas ? 1 : 0.15)));
+  },
+  effects(dt) {                                                  // api, nitro, asap ban
+    const p = this.p, ai = this.ai;
+    const pex = PLAYER_X - 6, pey = PLAYER_GROUND - 10;
+    const aiX = PLAYER_X + (ai.dist - p.dist) * PXM, aex = aiX - 6, aey = AI_GROUND - 10;
+    if (p.nitroOn) { for (let i = 0; i < 3; i++) nitroFlame(pex, pey); }
+    else if (this.inp.gas && p.rpm > 5500 && Math.random() < dt * 40) flame(pex, pey, false);
+    if (p.slipping && Math.random() < dt * 60) smoke(PLAYER_X + 14, PLAYER_GROUND - 2);
+    if (ai.nitroOn) { for (let i = 0; i < 3; i++) nitroFlame(aex, aey); }
+    else if (ai.rpm > 5500 && ai.v > 0 && Math.random() < dt * 30) flame(aex, aey, false);
+    if (ai.slipping && Math.random() < dt * 60) smoke(aiX + 14, AI_GROUND - 2);
+    updateParts(dt);
+  },
+  hud() {                                                        // update RPM, speed, gear, jarak, boost
+    const p = this.p;
+    $('rpmFill').style.width = (p.rpm / MAX_RPM * 100) + '%';
+    $('rpmFill').classList.toggle('hot', p.rpm >= SHIFT.perfectMin);
+    $('speedVal').textContent = Math.round(p.v * 3.6);
+    $('gearVal').textContent = p.gear;
+    $('distVal').textContent = Math.min(RACE_LEN, Math.floor(p.dist));
+    $('boostFill').style.width = (p.nitro * 100) + '%';
+    $('btnNitro').classList.toggle('disabled', p.nitro <= 0.001);
+    $('btnShift').classList.toggle('disabled', p.gear >= 6);
+  },
+  finishRace(fs) {
+    const p = this.p, ai = this.ai;
+    const win = !fs && p.finished && (!ai.finished || p.finishT < ai.finishT);
+    const reward = fs ? 0 : (win ? WIN_REWARD + p.perfects * PERFECT_BONUS : LOSE_REWARD);
+    save.money += reward; writeSave();
+    const el = $('slipResult');
+    el.textContent = fs ? 'FALSE START!' : (win ? 'MENANG!' : 'KALAH!');
+    el.className = 'slip-result ' + (win ? 'win' : 'lose');
+    $('slipReaction').textContent = (fs || this.reaction === null) ? '-.---' : this.reaction.toFixed(3) + ' s';
+    $('slipTime').textContent = p.finished ? p.finishT.toFixed(2) + ' s' : '-';
+    $('slipTopSpeed').textContent = fs ? '-' : Math.round(p.top) + ' km/h';
+    $('slipReward').textContent = '$' + reward;
+    if (win) { Sound.tone(700, 0.12, 'square', 0.1); setTimeout(function () { Sound.tone(1000, 0.2, 'square', 0.1); }, 130); }
+    else Sound.tone(220, 0.4, 'sawtooth', 0.12, 110);
+    go('result');
+  },
+  draw() {
+    const g = ctx.race, W = cv.race.width, p = this.p, ai = this.ai;
+    if (!p) return;
+    const sc = p.dist * PXM;
+    drawCity(g, W, sc, this.clock);
+    drawPoles(g, W, sc);
+    drawRoad(g, W, sc);
+    const frontX = PLAYER_X + CAR_W * CAR_S;
+    drawStartLine(g, frontX - sc);
+    drawFinishLine(g, frontX + (RACE_LEN - p.dist) * PXM);
+    const aiX = PLAYER_X + (ai.dist - p.dist) * PXM;
+    drawCar(g, aiX, AI_GROUND, CAR_S, ai.color, ai.rim, ai.wheelAng);                          // AI (lajur atas)
+    drawCar(g, PLAYER_X, PLAYER_GROUND, CAR_S, COLORS[save.color].c, RIMS[save.rim], p.wheelAng); // pemain (lajur bawah)
+    drawParts(g);
+    if (p.v > 25) {                                                                            // garis kecepatan
+      g.fillStyle = 'rgba(255,255,255,0.25)';
+      for (let i = 0; i < 6; i++) {
+        const x = W - ((i * 53 + this.clock * p.v * 8) % (W + 40));
+        g.fillRect(Math.round(x), 119 + (i * 37) % 55, 12, 1);
+      }
+    }
+  }
+};
+
+/* =====================================================
+   13. SCENE HASIL (TIMESLIP)
+   ===================================================== */
+const Result = {
+  t: 0,
+  enter() { this.t = 0; },
+  update(dt) { this.t += dt; },
+  draw() {
+    const g = ctx.result, W = cv.result.width;
+    drawCity(g, W, this.t * 30, this.t);
+    drawRoad(g, W, this.t * 100);
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, W, VH);
+  }
+};
+
+/* =====================================================
+   14. NAVIGASI LAYAR, INPUT, LOOP UTAMA
+   ===================================================== */
+const SCENES = { menu: Menu, garage: Garage, dyno: Dyno, race: Race, result: Result };
+let current = 'menu';
+function go(name) {
+  const old = SCENES[current];
+  if (old && old.leave) old.leave();
+  document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+  $('screen-' + name).classList.add('active');
+  current = name;
+  updateMoney();
+  if (SCENES[name].enter) SCENES[name].enter();
+}
+
+// tombol berdasarkan data-action
+document.addEventListener('click', function (e) {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  Sound.init();
+  Sound.tone(660, 0.05, 'square', 0.08);
+  switch (b.dataset.action) {
+    case 'go-race': case 'race-again': go('race'); break;
+    case 'go-garage': go('garage'); break;
+    case 'go-dyno': go('dyno'); break;
+    case 'go-menu': case 'race-exit': go('menu'); break;
+    case 'dyno-start': Dyno.start(); break;
+    case 'toggle-mute':
+      save.mute = !save.mute; writeSave(); Sound.setMute(save.mute); updateMuteBtn(); break;
+  }
+});
+
+// tombol tahan (GAS, SHIFT, NITRO) pakai pointer events biar multi-touch jalan
+function bindHold(el, down, up) {
+  const onDown = function (e) {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    el.classList.add('pressed'); down();
+  };
+  const onUp = function (e) { e.preventDefault(); el.classList.remove('pressed'); up(); };
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointerup', onUp);
+  el.addEventListener('pointercancel', onUp);
+  el.addEventListener('lostpointercapture', onUp);
+}
+bindHold($('btnGas'),   function () { Race.gasDown(); },   function () { Race.gasUp(); });
+bindHold($('btnShift'), function () { Race.shift(); },     function () {});
+bindHold($('btnNitro'), function () { Race.nitroDown(); }, function () { Race.nitroUp(); });
+
+// keyboard (buat ngetes di laptop): Spasi = gas, E / Shift = naik gigi, N = nitro
+window.addEventListener('keydown', function (e) {
+  if (e.repeat || current !== 'race') return;
+  if (e.code === 'Space') { Race.gasDown(); e.preventDefault(); }
+  else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') Race.shift();
+  else if (e.code === 'KeyN') Race.nitroDown();
+});
+window.addEventListener('keyup', function (e) {
+  if (e.code === 'Space') Race.gasUp();
+  else if (e.code === 'KeyN') Race.nitroUp();
+});
+
+// kunci layar: anti scroll, anti zoom, anti menu tahan-lama
+document.addEventListener('touchmove', function (e) { if (!e.target.closest('.panel')) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+document.addEventListener('pointerdown', function () { Sound.init(); });
+document.addEventListener('visibilitychange', function () {
+  if (!Sound.ctx) return;
+  if (document.hidden) Sound.ctx.suspend(); else Sound.ctx.resume();
+});
+window.addEventListener('resize', resizeCanvases);
+window.addEventListener('orientationchange', function () { setTimeout(resizeCanvases, 200); });
+
+// loop utama
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  SCENES[current].update(dt);
+  SCENES[current].draw();
+  requestAnimationFrame(frame);
+}
+
+resizeCanvases();
+updateMoney();
+go('menu');
+requestAnimationFrame(frame);
+
+})();
