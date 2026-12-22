@@ -17,7 +17,7 @@ spriteImg.onload = () => {
   c.putImageData(d, 0, 0);
   spriteReady = true;
 };
-spriteImg.src = '-img-20261222-wa5152.png';
+spriteImg.src = 'img-20261222-wa5152.png';
 
 // urutan mobil di atlas
 const CAR_SPRITE = { kaze:0, zippy:1, vandal:2, phantom:3, titan:4, ronin:5 };
