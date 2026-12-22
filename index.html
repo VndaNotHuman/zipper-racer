@@ -36,7 +36,7 @@
     </div>
     <!-- Tombol mute suara -->
     <button id="btnMute" class="px-btn small mute-btn" data-action="toggle-mute">SUARA: ON</button>
-    <div class="version">v1.2 - pixel edition</div>
+    <div class="version">v1.3 - 32-bit pixel edition</div>
   </section>
 
   <!-- ========== 2. GARAGE ========== -->
@@ -69,10 +69,18 @@
       <div id="rimList" class="swatch-list"></div>
     </div>
 
-    <!-- Panel kanan: daftar upgrade -->
+    <!-- Panel kanan: upgrade per mobil + gearing custom -->
     <div class="panel panel-right">
-      <h3>UPGRADE</h3>
+      <h3>UPGRADE (PER MOBIL)</h3>
       <div id="upgradeList" class="upgrade-list"></div>
+
+      <h3>GEARING RATIO</h3>
+      <div class="gear-presets">
+        <button id="btnGearReset" class="px-btn small" type="button">RESET</button>
+        <button id="btnGearQuarter" class="px-btn small green" type="button">1/4 MILE</button>
+        <button id="btnGearMile" class="px-btn small blue" type="button">1 MILE</button>
+      </div>
+      <div id="gearTuneList" class="gear-tune-list"></div>
     </div>
   </section>
 
