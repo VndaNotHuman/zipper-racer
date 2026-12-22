@@ -1,3 +1,31 @@
+// ===== SPRITE LOADER =====
+const spriteImg = new Image();
+const spriteCanvas = document.createElement('canvas');
+let spriteReady = false;
+
+spriteImg.onload = () => {
+  spriteCanvas.width = spriteImg.width;
+  spriteCanvas.height = spriteImg.height;
+  const c = spriteCanvas.getContext('2d');
+  c.drawImage(spriteImg, 0, 0);
+  const d = c.getImageData(0, 0, spriteCanvas.width, spriteCanvas.height);
+  for (let i = 0; i < d.data.length; i += 4) {
+    if (d.data[i] > 238 && d.data[i+1] > 238 && d.data[i+2] > 238) {
+      d.data[i+3] = 0; // putih jadi transparan
+    }
+  }
+  c.putImageData(d, 0, 0);
+  spriteReady = true;
+};
+spriteImg.src = 'IMG-20261222-WA0632.jpg';
+
+// urutan mobil di atlas
+const CAR_SPRITE = { kaze:0, zippy:1, vandal:2, phantom:3, titan:4, ronin:5 };
+// posisi roda per mobil [xKiri, xKanan, y] dalam pecahan cell
+const WHEEL_POS = [
+  [0.25, 0.77, 0.84], [0.23, 0.77, 0.80], [0.24, 0.76, 0.86],
+  [0.23, 0.78, 0.86], [0.21, 0.77, 0.84], [0.26, 0.79, 0.83]
+];
 (function () {
 'use strict';
 const VH = 180;
@@ -305,101 +333,51 @@ function drawWheel(g, cx, cy, rimColor, spokes, ang) {
   }
   g.fillStyle = '#e8ecf2'; fillDisc(g, cx, cy, 1);
 }
+function drawSpriteCar(x, y, w, carId, rimIdx, angle) {
+  if (!spriteReady) return false;
+  const idx = CAR_SPRITE[carId] ?? 0;
+  const W = spriteCanvas.width, H = spriteCanvas.height;
+  const cellW = W / 2, cellH = H * 0.28; // 140 dari 500
+  const h = w * 140 / 360;
+
+  // roda dulu, di belakang bodi
+  const pos = WHEEL_POS[idx];
+  const wr = w * 0.105;
+  [pos[0], pos[1]].forEach(px => {
+    ctx.save();
+    ctx.translate(x + px * w, y - h + pos[2] * h);
+    ctx.rotate(angle || 0);
+    ctx.drawImage(spriteCanvas,
+      (rimIdx % 4) * (W / 8), H * 0.84, W / 8, H * 0.16,
+      -wr, -wr, wr * 2, wr * 2);
+    ctx.restore();
+  });
+
+  // bodi
+  ctx.drawImage(spriteCanvas,
+    (idx % 2) * cellW, Math.floor(idx / 2) * cellH, cellW, cellH,
+    x, y - h, w, h);
+  return true;
+}
 function drawCar(g, x, ground, s, color, rim, ang, modelIdx, braking) {
-  const m = clamp(modelIdx === undefined ? save.car : modelIdx, 0, CARS.length - 1);
-  const ox = Math.round(x), oy = Math.round(ground - CAR_H * s);
-  // Bayangan 32-bit berlapis + pantulan aspal
-  g.fillStyle = 'rgba(0,0,0,0.42)'; g.fillRect(ox + 2 * s, ground - 1, 41 * s, Math.max(2, s));
-  g.globalAlpha = 0.14; g.fillStyle = color; g.fillRect(ox + 4 * s, ground, 36 * s, 2); g.globalAlpha = 1;
-
-  g.save(); g.translate(ox, oy); g.scale(s, s);
-  const dark = shade(color, -68), mid = shade(color, -24), light = shade(color, 64), hi = shade(color, 105);
-  const R = function (a, b, c, d, col) { g.fillStyle = col; g.fillRect(a, b, c, d); };
-  const tailCol = braking ? '#ff7b7b' : '#ff2a2a';
-  let wRear = 9, wFront = 35, wy = 9;
-
-  if (m === 0) {
-    // 0: Kaze Coupe (JDM 32-bit)
-    R(0, 2, 8, 1, light); R(0, 3, 8, 1, dark); R(1, 4, 1, 3, '#111');
-    R(12, 1, 20, 6, '#111'); R(10, 4, 2, 3, '#111'); R(32, 3, 2, 4, '#111'); R(34, 5, 2, 2, '#111');
-    R(13, 1, 17, 1, hi);
-    R(14, 2, 7, 4, '#5fa8e8'); R(22, 2, 9, 4, '#4d96d9');
-    R(14, 2, 2, 3, '#bce8ff'); R(22, 2, 2, 3, '#a4dcff'); R(15, 2, 2, 1, '#ffffff'); R(23, 2, 3, 1, '#ffffff');
-    R(0, 6, 44, 6, '#111');
-    R(1, 7, 42, 4, color); R(2, 7, 40, 1, hi); R(1, 8, 42, 1, light); R(1, 10, 42, 1, dark);
-    R(33, 6, 10, 1, light); R(1, 6, 9, 1, light);
-    R(21, 7, 1, 3, dark); R(17, 8, 3, 1, '#d8e0e8'); R(28, 8, 2, 1, '#d8e0e8');
-    R(42, 7, 2, 2, '#fff7a8'); R(43, 7, 1, 1, '#ffffff');
-    R(0, 7, 2, 2, tailCol); if (braking) R(0, 6, 3, 4, 'rgba(255,60,60,0.55)');
-    R(43, 9, 1, 2, '#333'); R(-2, 10, 3, 1, '#9aa4b0');
-  } else if (m === 1) {
-    // 1: Zippy Hatch (32-bit)
-    R(5, 1, 21, 6, '#111'); R(4, 3, 2, 4, '#111'); R(26, 2, 4, 5, '#111');
-    R(6, 1, 19, 1, hi);
-    R(7, 2, 8, 4, '#66b4f0'); R(16, 2, 9, 4, '#529fd9');
-    R(7, 2, 2, 3, '#c8ecff'); R(16, 2, 2, 3, '#b2e1ff'); R(8, 2, 2, 1, '#ffffff'); R(17, 2, 3, 1, '#ffffff');
-    R(3, 6, 37, 6, '#111');
-    R(4, 7, 35, 4, color); R(5, 7, 33, 1, hi); R(4, 8, 35, 1, light); R(4, 10, 35, 1, dark);
-    R(29, 6, 10, 1, light);
-    R(15, 7, 1, 3, dark); R(12, 8, 2, 1, '#d8e0e8'); R(24, 8, 2, 1, '#d8e0e8');
-    R(38, 7, 2, 2, '#fff7a8'); R(3, 7, 2, 2, tailCol); if (braking) R(2, 6, 3, 4, 'rgba(255,60,60,0.55)');
-    R(1, 10, 3, 1, '#9aa4b0');
-    wRear = 11; wFront = 31;
-  } else if (m === 2) {
-    // 2: Vandal V8 (Muscle 32-bit + blower & chrome)
-    R(28, 3, 6, 3, '#cfd6de'); R(29, 2, 4, 1, '#262b33'); R(30, 3, 2, 2, '#8b95a2'); R(34, 4, 1, 1, '#ff3b3b');
-    R(9, 1, 17, 6, '#111'); R(7, 4, 2, 3, '#111'); R(26, 3, 2, 4, '#111');
-    R(10, 1, 15, 1, hi);
-    R(11, 2, 6, 4, '#5fa8e8'); R(18, 2, 7, 4, '#4b92d4');
-    R(11, 2, 2, 3, '#bfeaff'); R(12, 2, 2, 1, '#ffffff');
-    R(0, 6, 44, 6, '#111');
-    R(1, 7, 42, 4, color); R(1, 7, 42, 1, hi); R(1, 8, 42, 1, light); R(1, 10, 42, 1, dark);
-    R(2, 8, 39, 1, mid); R(21, 7, 1, 3, dark); R(17, 8, 2, 1, '#e0e6ed');
-    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, tailCol); if (braking) R(0, 6, 3, 4, 'rgba(255,60,60,0.55)');
-    R(43, 9, 1, 2, '#dce3ec'); R(-2, 10, 3, 1, '#dce3ec');
-    wRear = 10; wFront = 34;
-  } else if (m === 3) {
-    // 3: Phantom GT (Supercar 32-bit, mempertahankan siluet & stat)
-    R(0, 2, 6, 1, hi); R(1, 3, 1, 5, '#111'); R(4, 3, 1, 5, '#111');
-    R(11, 3, 17, 5, '#111'); R(9, 5, 3, 3, '#111'); R(28, 5, 4, 3, '#111');
-    R(12, 3, 14, 1, hi);
-    R(13, 4, 12, 3, '#68b9f2'); R(14, 4, 3, 2, '#d2f0ff'); R(16, 4, 3, 1, '#ffffff');
-    R(0, 7, 45, 5, '#111');
-    R(1, 8, 42, 3, color); R(2, 8, 40, 1, hi); R(1, 10, 42, 1, dark);
-    R(40, 9, 4, 2, light); R(43, 9, 2, 1, '#fff7a8');
-    R(0, 8, 2, 2, tailCol); if (braking) R(0, 7, 3, 4, 'rgba(255,60,60,0.55)');
-    R(20, 8, 2, 2, '#111'); R(-2, 10, 3, 1, '#9aa4b0');
-    wRear = 9; wFront = 35; wy = 10;
-  } else if (m === 4) {
-    // 4: Titan Truck (Pickup 32-bit)
-    R(18, 0, 13, 6, '#111'); R(19, 0, 11, 1, hi);
-    R(20, 1, 9, 4, '#60ace8'); R(20, 1, 2, 3, '#c8ecff'); R(21, 1, 3, 1, '#ffffff');
-    R(1, 5, 17, 1, light); R(1, 6, 17, 1, dark);
-    R(0, 6, 44, 6, '#111');
-    R(1, 6, 42, 5, color); R(2, 6, 40, 1, hi); R(1, 8, 42, 1, light); R(1, 10, 42, 1, dark);
-    R(18, 6, 1, 4, dark); R(28, 6, 1, 4, dark); R(24, 7, 2, 1, '#e0e6ed');
-    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, tailCol); if (braking) R(0, 6, 3, 4, 'rgba(255,60,60,0.55)');
-    R(43, 9, 1, 2, '#dce3ec'); R(-2, 10, 3, 1, '#9aa4b0');
-    wRear = 9; wFront = 35;
-  } else {
-    // 5: Ronin Drift (Sportback 32-bit)
-    R(0, 4, 5, 2, dark); R(1, 3, 3, 1, hi);
-    R(9, 1, 20, 6, '#111'); R(7, 4, 2, 3, '#111'); R(29, 3, 3, 4, '#111');
-    R(10, 1, 18, 1, hi);
-    R(11, 2, 8, 4, '#62b0ed'); R(20, 2, 8, 4, '#4e99d6');
-    R(11, 2, 2, 3, '#c8ecff'); R(12, 2, 2, 1, '#ffffff'); R(21, 2, 2, 1, '#ffffff');
-    R(0, 6, 44, 6, '#111');
-    R(1, 7, 42, 4, color); R(2, 7, 40, 1, hi); R(1, 8, 42, 1, light); R(1, 10, 42, 1, dark);
-    R(1, 9, 42, 1, mid);
-    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, tailCol); if (braking) R(0, 6, 3, 4, 'rgba(255,60,60,0.55)');
-    R(-2, 10, 3, 1, '#dce3ec');
-    wRear = 9; wFront = 35;
-  }
-
-  g.fillStyle = '#050508'; fillDisc(g, wRear, wy, 6, 14); fillDisc(g, wFront, wy, 6, 14);
-  drawWheel(g, wRear, wy, rim.c, rim.spokes, ang);
-  drawWheel(g, wFront, wy, rim.c, rim.spokes, ang);
-  g.restore();
+  const idx = clamp(modelIdx === undefined ? save.car : modelIdx, 0, 5);
+  const w = CAR_W * s, h = w * 140 / 360;
+  // bayangan
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.beginPath(); g.ellipse(x + w / 2, ground + 1, w * 0.48, 3 * s / 2, 0, 0, 7); g.fill();
+  if (!spriteReady) return;
+  const W = spriteCanvas.width, H = spriteCanvas.height;
+  const rimIdx = Math.max(0, RIMS.indexOf(rim)) % 4;
+  const pos = WHEEL_POS[idx], wr = w * 0.105;
+  [pos[0], pos[1]].forEach(function (px) {
+    g.save();
+    g.translate(x + px * w, ground - h + pos[2] * h);
+    g.rotate(ang || 0);
+    g.drawImage(spriteCanvas, rimIdx * (W / 8), H * 0.84, W / 8, H * 0.16, -wr, -wr, wr * 2, wr * 2);
+    g.restore();
+  });
+  g.drawImage(spriteCanvas, (idx % 2) * (W / 2), Math.floor(idx / 2) * H * 0.28, W / 2, H * 0.28, x, ground - h, w, h);
+  if (braking) { g.fillStyle = 'rgba(255,40,40,0.8)'; g.fillRect(x, ground - h * 0.55, 3, 3); }
 }
 function makeCityLayer(P, groundY, seed, hMin, hMax, base, winA, winB, density) {
   const c = document.createElement('canvas'); c.width = P; c.height = groundY;
