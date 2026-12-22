@@ -9,9 +9,17 @@ const SHIFT = { earlyMax: 5200, perfectMin: 6600, perfectMax: 7800 };
 const PXM = 30;
 const CAR_S = 2, CAR_W = 44, CAR_H = 15;
 const PLAYER_X = 60;
-const AI_GROUND = 142, PLAYER_GROUND = 172;
+const AI_GROUND = 132, PLAYER_GROUND = 162;
 const MAX_LVL = 5;
 const WIN_REWARD = 1000, PERFECT_BONUS = 100, LOSE_REWARD = 300;
+const CARS = [
+  { id: 'kaze',     name: 'Kaze Coupe',    type: 'JDM',       tqMul: 1.00, wtAdd:    0, muAdd:  0.00 },
+  { id: 'zippy',    name: 'Zippy Hatch',   type: 'Hatchback', tqMul: 0.88, wtAdd: -170, muAdd:  0.12 },
+  { id: 'vandal',   name: 'Vandal V8',     type: 'Muscle',    tqMul: 1.24, wtAdd:  190, muAdd: -0.15 },
+  { id: 'viper',    name: 'Phantom GT',    type: 'Supercar',  tqMul: 1.18, wtAdd:  -40, muAdd:  0.22 },
+  { id: 'titan',    name: 'Titan Truck',   type: 'Pickup',    tqMul: 1.32, wtAdd:  310, muAdd: -0.05 },
+  { id: 'ronin',    name: 'Ronin Drift',   type: 'Sportback', tqMul: 1.08, wtAdd:  -20, muAdd:  0.08 }
+];
 const COLORS = [
   { n: 'Merah',   c: '#e63946' }, { n: 'Biru',   c: '#2b6fff' },
   { n: 'Kuning',  c: '#ffd43b' }, { n: 'Hijau',  c: '#2ecc71' },
@@ -49,7 +57,7 @@ function shade(hex, amt) {
 }
 const SAVE_KEY = 'zipperRacerSave_v1';
 function defaultSave() {
-  return { money: 999999, color: 0, rim: 0, mute: false,
+  return { money: 999999, car: 0, color: 0, rim: 0, mute: false,
            up: { engine: 0, turbo: 0, tire: 0, gearbox: 0, nitro: 0 } };
 }
 function loadSave() {
@@ -58,11 +66,12 @@ function loadSave() {
     const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (!d) return s;
     s.money = 999999;
+    s.car = clamp(d.car | 0, 0, CARS.length - 1);
     s.color = clamp(d.color | 0, 0, COLORS.length - 1);
     s.rim = clamp(d.rim | 0, 0, RIMS.length - 1);
     s.mute = !!d.mute;
     for (const k in s.up) if (d.up) s.up[k] = clamp(d.up[k] | 0, 0, MAX_LVL);
-  } catch (e) {  }
+  } catch (e) { }
   return s;
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
@@ -73,14 +82,17 @@ function torqueCurve(rpm) {
   return Math.max(0.35, 1 - 0.18 * ((rpm - 4500) / 3500));
 }
 const hpAt = (torqueNm, rpm) => torqueNm * rpm / 7127;
-function computeStats(up) {
-  const torque = 620 + up.engine * 45 + up.turbo * 55;
+function computeStats(up, carIdx) {
+  const car = CARS[clamp(carIdx === undefined ? save.car : carIdx, 0, CARS.length - 1)];
+  const baseTorque = 620 + up.engine * 45 + up.turbo * 55;
+  const torque = baseTorque * car.tqMul;
   let hp = 0;
   for (let r = 1000; r <= MAX_RPM; r += 50) hp = Math.max(hp, hpAt(torque * torqueCurve(r), r));
   return {
+    car: car,
     torque: torque, hp: hp,
-    weight: 920 + up.engine * 8 + up.turbo * 6 + up.nitro * 5,
-    mu: 2.3 + up.tire * 0.1,
+    weight: 920 + car.wtAdd + up.engine * 8 + up.turbo * 6 + up.nitro * 5,
+    mu: Math.max(1.5, 2.3 + car.muAdd + up.tire * 0.1),
     eff: 0.88 + up.gearbox * 0.01,
     shiftTime: 0.16 - up.gearbox * 0.02,
     nitroPow: 0.18 + up.nitro * 0.05,
@@ -189,26 +201,95 @@ function drawWheel(g, cx, cy, rimColor, spokes, ang) {
   }
   g.fillStyle = '#dddddd'; g.fillRect(cx, cy, 1, 1);
 }
-function drawCar(g, x, ground, s, color, rim, ang) {
+function drawCar(g, x, ground, s, color, rim, ang, modelIdx) {
+  const m = clamp(modelIdx === undefined ? save.car : modelIdx, 0, CARS.length - 1);
   const ox = Math.round(x), oy = Math.round(ground - CAR_H * s);
   g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(ox + 2 * s, ground - 1, 40 * s, Math.max(2, s));
   g.save(); g.translate(ox, oy); g.scale(s, s);
   const dark = shade(color, -55), mid = shade(color, -25), light = shade(color, 55);
   const R = function (a, b, c, d, col) { g.fillStyle = col; g.fillRect(a, b, c, d); };
-  R(0, 3, 8, 1, dark); R(1, 4, 1, 3, '#111');
-  R(12, 1, 20, 6, '#111'); R(10, 4, 2, 3, '#111'); R(32, 3, 2, 4, '#111'); R(34, 5, 2, 2, '#111');
-  R(13, 1, 17, 1, color);
-  R(14, 2, 7, 4, '#8fd3ff'); R(22, 2, 9, 4, '#8fd3ff');
-  R(15, 2, 2, 1, '#ffffff'); R(23, 2, 3, 1, '#ffffff');
-  R(0, 6, 44, 6, '#111');
-  R(1, 7, 42, 4, color); R(2, 7, 40, 1, light); R(1, 10, 42, 1, mid);
-  R(33, 6, 10, 1, color); R(1, 6, 9, 1, color);
-  R(21, 7, 1, 3, dark); R(17, 8, 2, 1, light);
-  R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, '#ff2a2a'); R(43, 9, 1, 2, '#333');
-  R(-2, 10, 3, 1, '#8a8a8a');
-  g.fillStyle = '#050505'; fillDisc(g, 9, 9, 6, 14); fillDisc(g, 35, 9, 6, 14);
-  drawWheel(g, 9, 9, rim.c, rim.spokes, ang);
-  drawWheel(g, 35, 9, rim.c, rim.spokes, ang);
+  let wRear = 9, wFront = 35, wy = 9;
+
+  if (m === 0) {
+    // 0: Kaze Coupe (JDM)
+    R(0, 3, 8, 1, dark); R(1, 4, 1, 3, '#111');
+    R(12, 1, 20, 6, '#111'); R(10, 4, 2, 3, '#111'); R(32, 3, 2, 4, '#111'); R(34, 5, 2, 2, '#111');
+    R(13, 1, 17, 1, color);
+    R(14, 2, 7, 4, '#8fd3ff'); R(22, 2, 9, 4, '#8fd3ff');
+    R(15, 2, 2, 1, '#ffffff'); R(23, 2, 3, 1, '#ffffff');
+    R(0, 6, 44, 6, '#111');
+    R(1, 7, 42, 4, color); R(2, 7, 40, 1, light); R(1, 10, 42, 1, mid);
+    R(33, 6, 10, 1, color); R(1, 6, 9, 1, color);
+    R(21, 7, 1, 3, dark); R(17, 8, 2, 1, light);
+    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, '#ff2a2a'); R(43, 9, 1, 2, '#333');
+    R(-2, 10, 3, 1, '#8a8a8a');
+  } else if (m === 1) {
+    // 1: Zippy Hatch (Hatchback pendek & kompak)
+    R(5, 1, 21, 6, '#111'); R(4, 3, 2, 4, '#111'); R(26, 2, 4, 5, '#111');
+    R(6, 1, 19, 1, color);
+    R(7, 2, 8, 4, '#8fd3ff'); R(16, 2, 9, 4, '#8fd3ff');
+    R(8, 2, 2, 1, '#ffffff'); R(17, 2, 3, 1, '#ffffff');
+    R(3, 6, 37, 6, '#111');
+    R(4, 7, 35, 4, color); R(5, 7, 33, 1, light); R(4, 10, 35, 1, mid);
+    R(29, 6, 10, 1, color);
+    R(15, 7, 1, 3, dark); R(12, 8, 2, 1, light);
+    R(38, 7, 2, 2, '#fff7a8'); R(3, 7, 2, 2, '#ff2a2a');
+    R(1, 10, 3, 1, '#8a8a8a');
+    wRear = 11; wFront = 31;
+  } else if (m === 2) {
+    // 2: Vandal V8 (Muscle car amerika, kap panjang + blower)
+    R(28, 3, 6, 3, '#b8c0c8'); R(29, 2, 4, 1, '#222'); R(34, 4, 1, 1, '#ff3b3b');
+    R(9, 1, 17, 6, '#111'); R(7, 4, 2, 3, '#111'); R(26, 3, 2, 4, '#111');
+    R(10, 1, 15, 1, color);
+    R(11, 2, 6, 4, '#8fd3ff'); R(18, 2, 7, 4, '#8fd3ff');
+    R(12, 2, 2, 1, '#ffffff');
+    R(0, 6, 44, 6, '#111');
+    R(1, 7, 42, 4, color); R(1, 7, 42, 1, light); R(1, 10, 42, 1, mid);
+    R(2, 8, 39, 1, dark);
+    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, '#ff2a2a'); R(43, 9, 1, 2, '#c8c8d0');
+    R(-2, 10, 3, 1, '#c8c8d0');
+    wRear = 10; wFront = 34;
+  } else if (m === 3) {
+    // 3: Phantom GT (Supercar ceper, hidung tajam, sayap tinggi)
+    R(0, 2, 6, 1, color); R(1, 3, 1, 5, '#111'); R(4, 3, 1, 5, '#111');
+    R(11, 3, 17, 5, '#111'); R(9, 5, 3, 3, '#111'); R(28, 5, 4, 3, '#111');
+    R(12, 3, 14, 1, color);
+    R(13, 4, 12, 3, '#8fd3ff'); R(16, 4, 3, 1, '#ffffff');
+    R(0, 7, 45, 5, '#111');
+    R(1, 8, 42, 3, color); R(2, 8, 40, 1, light); R(1, 10, 42, 1, dark);
+    R(40, 9, 4, 2, color); R(43, 9, 2, 1, '#fff7a8');
+    R(0, 8, 2, 2, '#ff2a2a'); R(20, 8, 2, 2, '#111');
+    R(-2, 10, 3, 1, '#8a8a8a');
+    wRear = 9; wFront = 35; wy = 10;
+  } else if (m === 4) {
+    // 4: Titan Truck (Pickup tinggi dengan bak belakang)
+    R(18, 0, 13, 6, '#111'); R(19, 0, 11, 1, color);
+    R(20, 1, 9, 4, '#8fd3ff'); R(21, 1, 3, 1, '#ffffff');
+    R(1, 5, 17, 1, dark); R(1, 6, 17, 1, mid);
+    R(0, 6, 44, 6, '#111');
+    R(1, 6, 42, 5, color); R(2, 6, 40, 1, light); R(1, 10, 42, 1, mid);
+    R(18, 6, 1, 4, dark); R(28, 6, 1, 4, dark); R(24, 7, 2, 1, light);
+    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, '#ff2a2a'); R(43, 9, 1, 2, '#c8c8d0');
+    R(-2, 10, 3, 1, '#8a8a8a');
+    wRear = 9; wFront = 35;
+  } else {
+    // 5: Ronin Drift (Sportback agresif, spoiler ducktail)
+    R(0, 4, 5, 2, dark); R(1, 3, 3, 1, color);
+    R(9, 1, 20, 6, '#111'); R(7, 4, 2, 3, '#111'); R(29, 3, 3, 4, '#111');
+    R(10, 1, 18, 1, color);
+    R(11, 2, 8, 4, '#8fd3ff'); R(20, 2, 8, 4, '#8fd3ff');
+    R(12, 2, 2, 1, '#ffffff'); R(21, 2, 2, 1, '#ffffff');
+    R(0, 6, 44, 6, '#111');
+    R(1, 7, 42, 4, color); R(2, 7, 40, 1, light); R(1, 10, 42, 1, mid);
+    R(1, 9, 42, 1, dark);
+    R(42, 7, 2, 2, '#fff7a8'); R(0, 7, 2, 2, '#ff2a2a');
+    R(-2, 10, 3, 1, '#c8c8d0');
+    wRear = 9; wFront = 35;
+  }
+
+  g.fillStyle = '#050505'; fillDisc(g, wRear, wy, 6, 14); fillDisc(g, wFront, wy, 6, 14);
+  drawWheel(g, wRear, wy, rim.c, rim.spokes, ang);
+  drawWheel(g, wFront, wy, rim.c, rim.spokes, ang);
   g.restore();
 }
 function makeCityLayer(P, groundY, seed, hMin, hMax, base, density) {
@@ -354,6 +435,7 @@ function stepRunner(r, gas, nitroHeld, dt, opts) {
   else r.nitroOn = false;
 
   if (clutch) {
+    // Kopling ditahan: mesin lepas dari roda, RPM bebas ikut gas, mobil meluncur / diam di garis
     const targetRpm = gas ? MAX_RPM : IDLE;
     const rate = gas ? 9500 : 6000;
     r.rpm = clamp(r.rpm + (targetRpm - r.rpm) * Math.min(1, (rate / MAX_RPM) * dt * 5), IDLE, MAX_RPM);
@@ -452,7 +534,7 @@ const Menu = {
     drawCity(g, W, this.t * 40, this.t);
     drawRoad(g, W, this.t * 160);
     const x = ((this.t * 70) % (W + 140)) - 100;
-    drawCar(g, x, PLAYER_GROUND, 2, COLORS[save.color].c, RIMS[save.rim], this.t * 12);
+    drawCar(g, x, PLAYER_GROUND, 2, COLORS[save.color].c, RIMS[save.rim], this.t * 12, save.car);
   }
 };
 const Garage = {
@@ -463,12 +545,30 @@ const Garage = {
     if (l.width > 0 && r.width > 0) this.cxFrac = ((l.right + r.left) / 2) / window.innerWidth;
   },
   enter() { this.layout(); this.buildAll(); },
-  buildAll() { this.buildSwatches(); this.buildUpgrades(); this.refreshStats(); updateMoney(); },
+  buildAll() { this.buildCars(); this.buildSwatches(); this.buildUpgrades(); this.refreshStats(); updateMoney(); },
   refreshStats() {
-    const st = computeStats(save.up);
+    const st = computeStats(save.up, save.car);
+    $('statType').textContent = st.car.type;
     $('statHp').textContent = Math.round(st.hp) + ' HP';
     $('statTorque').textContent = Math.round(st.torque) + ' Nm';
     $('statWeight').textContent = Math.round(st.weight) + ' kg';
+    $('statGrip').textContent = st.mu.toFixed(2);
+  },
+  buildCars() {
+    const cl = $('carList');
+    if (!cl) return;
+    cl.innerHTML = '';
+    CARS.forEach(function (car, i) {
+      const b = document.createElement('button');
+      b.className = 'car-btn' + (i === save.car ? ' selected' : '');
+      b.innerHTML = car.name + '<small>' + car.type + '</small>';
+      b.onclick = function () {
+        save.car = i; writeSave();
+        Sound.tone(760, 0.06, 'square', 0.08);
+        Garage.buildCars(); Garage.refreshStats();
+      };
+      cl.appendChild(b);
+    });
   },
   buildSwatches() {
     const cl = $('colorList'), rl = $('rimList');
@@ -536,13 +636,13 @@ const Garage = {
     const s = W >= 380 ? 3 : 2;
     g.fillStyle = '#4a4a6a'; g.fillRect(cx - (CAR_W * s) / 2 - 12, 150, CAR_W * s + 24, 5);
     g.fillStyle = '#7a7aa0'; g.fillRect(cx - (CAR_W * s) / 2 - 12, 150, CAR_W * s + 24, 1);
-    drawCar(g, cx - (CAR_W * s) / 2, 150, s, COLORS[save.color].c, RIMS[save.rim], t * 2);
+    drawCar(g, cx - (CAR_W * s) / 2, 150, s, COLORS[save.color].c, RIMS[save.rim], t * 2, save.car);
   }
 };
 const Dyno = {
   state: 'idle', t: 0, rpm: IDLE, stats: null, maxHp: 0, maxTq: 0, curveTo: 1500, ang: 0, drum: 0, endT: 0,
   enter() {
-    Sound.init(); this.stats = computeStats(save.up);
+    Sound.init(); this.stats = computeStats(save.up, save.car);
     this.state = 'idle'; this.rpm = IDLE; this.curveTo = 1500; parts = [];
     $('dynoMaxHp').textContent = '-'; $('dynoMaxTq').textContent = '-'; $('dynoRpm').textContent = IDLE;
     const b = $('btnDynoTest'); b.disabled = false; b.textContent = 'TES DYNO';
@@ -551,7 +651,7 @@ const Dyno = {
   start() {
     if (this.state === 'run' || this.state === 'hold' || this.state === 'cool') return;
     Sound.init(); Sound.engineStart();
-    this.stats = computeStats(save.up);
+    this.stats = computeStats(save.up, save.car);
     this.state = 'run'; this.t = 0; this.curveTo = 1500; this.maxHp = 0; this.maxTq = 0;
     const b = $('btnDynoTest'); b.disabled = true; b.textContent = 'TES...';
   },
@@ -587,7 +687,7 @@ const Dyno = {
     this.ang += (this.rpm / 60) * dt * 0.6; this.drum += (this.rpm / 60) * dt * 1.5;
   },
   draw() {
-    const g = ctx.dyno, W = cv.dyno.width, st = this.stats || computeStats(save.up);
+    const g = ctx.dyno, W = cv.dyno.width, st = this.stats || computeStats(save.up, save.car);
     const s = W >= 380 ? 3 : 2, left = 34, ground = 148;
     g.fillStyle = '#0a0a18'; g.fillRect(0, 0, W, VH);
     g.fillStyle = '#12122a';
@@ -599,7 +699,7 @@ const Dyno = {
     g.fillStyle = '#888'; g.fillRect(wx - 16, ground, 32, 1);
     g.fillStyle = '#333';
     for (let i = 0; i < 4; i++) g.fillRect(wx - 16 + ((i * 8 + Math.floor(this.drum * 8)) % 32), ground + 2, 2, 7);
-    drawCar(g, left, ground, s, COLORS[save.color].c, RIMS[save.rim], this.ang);
+    drawCar(g, left, ground, s, COLORS[save.color].c, RIMS[save.rim], this.ang, save.car);
     drawParts(g);
     const gx = Math.max(left + CAR_W * s + 12, Math.round(W * 0.5)), gw = W - gx - 8, gy = 34, gh = 104;
     g.fillStyle = '#05050f'; g.fillRect(gx - 2, gy - 2, gw + 4, gh + 4);
@@ -624,19 +724,20 @@ const Dyno = {
     g.fillStyle = '#4dd0ff'; g.fillText('TORSI', gx + 24, gy + 10);
   }
 };
-const SCENE_SHIFT = 40;
+const SCENE_SHIFT = 52;
 const GAUGE_RPM_MAX = 10, GAUGE_SPD_MAX = 500;
 const GA0 = Math.PI * 0.75, GSWEEP = Math.PI * 1.5;
 const GEAR_COLS = ['#ff3b30', '#ff9f1c', '#ffd43b', '#3ddc5a', '#33c3ff', '#3b82ff'];
 function dashLayout(W) {
   const cx = Math.round(W / 2);
-  return { cx: cx, cy: 156, r: 24, gl: cx - 34, gr: cx + 34,
-    gas:    { x: W - 42, y: 122, w: 30, h: 56 },
-    brake:  { x: 40, y: 152, w: 16, h: 26 },
-    clutch: { x: 60, y: 152, w: 16, h: 26 },
-    up:     { x: cx - 82, y: 134, w: 20, h: 14 },
-    dn:     { x: cx + 62, y: 134, w: 20, h: 14 },
-    nos:    { cx: 24, cy: 148, r: 9 } };
+  // Semua elemen dashboard digeser naik + margin aman >= 10px dari tepi bawah (VH=180)
+  return { cx: cx, cy: 142, r: 21, gl: cx - 32, gr: cx + 32,
+    gas:    { x: W - 40, y: 118, w: 30, h: 48 },
+    brake:  { x: 38, y: 140, w: 18, h: 26 },
+    clutch: { x: 60, y: 140, w: 18, h: 26 },
+    up:     { x: cx - 80, y: 120, w: 20, h: 14 },
+    dn:     { x: cx + 60, y: 120, w: 20, h: 14 },
+    nos:    { cx: 22, cy: 138, r: 9 } };
 }
 function gaugePt(a, rad, cx, cy) { return [Math.round(cx + Math.cos(a) * rad), Math.round(cy + Math.sin(a) * rad)]; }
 function drawGauge(g, cx, cy, r, val, max, step, labelEvery, redFrom, title, sub, fs) {
@@ -645,17 +746,17 @@ function drawGauge(g, cx, cy, r, val, max, step, labelEvery, redFrom, title, sub
   g.fillStyle = '#0c0c12'; fillDisc(g, cx, cy, r - 1);
   g.fillStyle = '#e02020';
   for (let a = GA0 + redFrom / max * GSWEEP; a <= GA0 + GSWEEP; a += 0.02)
-    for (let k = 5; k <= 6; k++) { const q = gaugePt(a, r - k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
+    for (let k = 4; k <= 5; k++) { const q = gaugePt(a, r - k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
   const n = Math.round(max / step);
-  g.font = 'bold ' + (fs || 6) + 'px monospace'; g.textAlign = 'center';
+  g.font = 'bold ' + (fs || 5) + 'px monospace'; g.textAlign = 'center';
   for (let i = 0; i <= n; i++) {
     const a = GA0 + i / n * GSWEEP, major = i % labelEvery === 0;
     g.fillStyle = major ? '#ffffff' : '#8a8a99';
     for (let k = 2; k <= (major ? 4 : 3); k++) { const q = gaugePt(a, r - k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
-    if (major) { const q = gaugePt(a, r - 11, cx, cy); g.fillText(String(Math.round(i * step)), q[0], q[1] + 2); }
+    if (major) { const q = gaugePt(a, r - 9, cx, cy); g.fillText(String(Math.round(i * step)), q[0], q[1] + 2); }
   }
-  g.font = 'bold 5px monospace'; g.fillStyle = '#9a9aaa'; g.fillText(title, cx, cy + 10);
-  if (sub) { g.font = '4px monospace'; g.fillStyle = '#777788'; g.fillText(sub, cx, cy + 20); }
+  g.font = 'bold 5px monospace'; g.fillStyle = '#9a9aaa'; g.fillText(title, cx, cy + 9);
+  if (sub) { g.font = '4px monospace'; g.fillStyle = '#777788'; g.fillText(sub, cx, cy + 16); }
   const a = GA0 + clamp(val / max, 0, 1) * GSWEEP;
   g.fillStyle = '#ff3b30';
   for (let k = 0; k <= r - 4; k += 0.5) { const q = gaugePt(a, k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
@@ -722,32 +823,34 @@ const Dash = {
     if (!p) return;
     const L = dashLayout(W), h = this.held, cx = L.cx;
     g.clearRect(0, 0, W, VH);
-    g.fillStyle = '#2e8b3a'; g.fillRect(0, 140, W, 6);
-    g.fillStyle = '#226b2c'; g.fillRect(0, 146, W, 4);
-    g.fillStyle = '#08080c'; g.fillRect(0, 150, W, 30);
+    g.fillStyle = '#2e8b3a'; g.fillRect(0, 126, W, 6);
+    g.fillStyle = '#226b2c'; g.fillRect(0, 132, W, 4);
+    g.fillStyle = '#08080c'; g.fillRect(0, 136, W, VH - 136);
 
     drawGauge(g, L.gl, L.cy, L.r, p.rpm / 1000, GAUGE_RPM_MAX, 1, 2, SHIFT.perfectMin / 1000, 'RPM', 'x1000');
-    drawGauge(g, L.gr, L.cy, L.r, p.v * 3.6, GAUGE_SPD_MAX, 50, 2, GAUGE_SPD_MAX * 0.9, 'KMH', '', 5);
+    drawGauge(g, L.gr, L.cy, L.r, p.v * 3.6, GAUGE_SPD_MAX, 50, 2, GAUGE_SPD_MAX * 0.9, 'KMH', '', 4);
 
     const hot = p.rpm >= SHIFT.perfectMin;
-    g.fillStyle = '#000'; fillDisc(g, cx, 146, 7);
-    g.fillStyle = hot ? '#ff3030' : '#4a1212'; fillDisc(g, cx, 146, 6);
-    if (hot) { g.fillStyle = '#ffc0c0'; g.fillRect(cx - 3, 143, 2, 2); }
+    g.fillStyle = '#000'; fillDisc(g, cx, 132, 6);
+    g.fillStyle = hot ? '#ff3030' : '#4a1212'; fillDisc(g, cx, 132, 5);
+    if (hot) { g.fillStyle = '#ffc0c0'; g.fillRect(cx - 2, 130, 2, 2); }
     g.fillStyle = hot ? '#7fc0ff' : '#3b8bff';
-    g.fillRect(cx - 8, 134, 1, 1); g.fillRect(cx - 9, 135, 3, 1); g.fillRect(cx - 10, 136, 5, 1);
-    g.fillRect(cx + 10, 136, 1, 1); g.fillRect(cx + 9, 135, 3, 1); g.fillRect(cx + 8, 134, 5, 1);
+    g.fillRect(cx - 8, 121, 1, 1); g.fillRect(cx - 9, 122, 3, 1); g.fillRect(cx - 10, 123, 5, 1);
+    g.fillRect(cx + 10, 123, 1, 1); g.fillRect(cx + 9, 122, 3, 1); g.fillRect(cx + 8, 121, 5, 1);
 
-    g.fillStyle = '#555'; g.fillRect(cx - 21, 165, 42, 15);
-    g.fillStyle = '#000'; g.fillRect(cx - 20, 166, 40, 13);
+    // Kotak KM/H digital (y=151..166, margin aman 14px dari tepi bawah 180)
+    g.fillStyle = '#555'; g.fillRect(cx - 21, 151, 42, 15);
+    g.fillStyle = '#000'; g.fillRect(cx - 20, 152, 40, 13);
     g.font = 'bold 9px monospace'; g.textAlign = 'right'; g.fillStyle = '#ffffff';
-    g.fillText(String(Math.round(p.v * 3.6)), cx + 7, 176);
-    g.font = '5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('KMH', cx + 9, 176);
+    g.fillText(String(Math.round(p.v * 3.6)), cx + 7, 162);
+    g.font = '5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('KMH', cx + 9, 162);
 
-    const gx = cx - 80, gearTxt = Race.state === 'burnout' ? 'N' : String(p.gear);
+    // Indikator GEAR (bawah y=166, margin aman 14px)
+    const gx = cx - 79, gearTxt = Race.state === 'burnout' ? 'N' : String(p.gear);
     const lit = Race.state === 'burnout' ? 0 : p.gear;
-    g.font = 'bold 5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('GEAR', gx, 151);
-    for (let i = 0; i < 6; i++) { g.fillStyle = i < lit ? GEAR_COLS[i] : '#22222a'; g.fillRect(gx, 174 - i * 4, 8, 3); }
-    g.font = 'bold 18px monospace'; g.fillStyle = '#ffd43b'; g.fillText(gearTxt, gx + 10, 172);
+    g.font = 'bold 5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('GEAR', gx, 141);
+    for (let i = 0; i < 6; i++) { g.fillStyle = i < lit ? GEAR_COLS[i] : '#22222a'; g.fillRect(gx, 163 - i * 4, 8, 3); }
+    g.font = 'bold 18px monospace'; g.fillStyle = '#ffd43b'; g.fillText(gearTxt, gx + 10, 161);
 
     pxPlusMinus(g, L.up, true, h.up > 0);
     pxPlusMinus(g, L.dn, false, h.dn > 0);
@@ -757,13 +860,14 @@ const Dash = {
     g.fillStyle = p.nitro > 0.001 ? '#d62020' : '#5a2a2a'; fillDisc(g, n.cx, n.cy + nd, n.r);
     g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(n.cx - 5, n.cy - 5 + nd, 4, 2);
     g.font = 'bold 6px monospace'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('NOS', n.cx, n.cy + 2 + nd);
-    g.fillStyle = '#000'; g.fillRect(n.cx - 11, 160, 22, 5);
-    g.fillStyle = '#3b8bff'; g.fillRect(n.cx - 10, 161, Math.round(20 * p.nitro), 3);
+    g.fillStyle = '#000'; g.fillRect(n.cx - 11, 151, 22, 5);
+    g.fillStyle = '#3b8bff'; g.fillRect(n.cx - 10, 152, Math.round(20 * p.nitro), 3);
 
     pxPedal(g, L.brake, h.brake > 0, 'REM');
     pxPedal(g, L.clutch, h.clutch > 0, 'KOP');
     pxPedal(g, L.gas, h.gas > 0, 'GAS');
 
+    // TIRE HEAT di kiri atas (digeser ke kanan tombol X)
     const hx = 56, hy = 12;
     g.font = 'bold 6px monospace'; g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText('TIRE HEAT', hx, hy - 2);
     g.fillStyle = '#000'; g.fillRect(hx - 1, hy, 68, 9);
@@ -812,9 +916,11 @@ const Race = {
   p: null, ai: null, inp: { gas: false, nitro: false, brake: false, clutch: false }, sched: [], lampOn: [], greenAt: 3,
   enter() {
     Sound.init();
-    const ps = computeStats(save.up);
+    const ps = computeStats(save.up, save.car);
     this.p = newRunner(ps);
-    const ai = newRunner(makeAiStats(ps));
+    const aiCar = Math.floor(Math.random() * CARS.length);
+    const ai = newRunner(makeAiStats(computeStats(save.up, aiCar)));
+    ai.model = aiCar;
     let ci; do { ci = Math.floor(Math.random() * COLORS.length); } while (ci === save.color);
     ai.color = COLORS[ci].c; ai.rim = RIMS[Math.floor(Math.random() * RIMS.length)];
     ai.reactDelay = rand(0.12, 0.35); ai.shiftAt = pickAiShift();
@@ -838,7 +944,11 @@ const Race = {
   gasDown() {
     if (current !== 'race') return;
     this.inp.gas = true;
-    if (this.state === 'run' && this.reaction === null) this.reaction = (performance.now() - this.greenWall) / 1000;
+    if (this.state === 'wait' && !this.inp.clutch) {
+      this.falseStart();
+    } else if (this.state === 'run' && this.reaction === null && !this.inp.clutch) {
+      this.reaction = (performance.now() - this.greenWall) / 1000;
+    }
   },
   gasUp() { this.inp.gas = false; },
   nitroDown() { if (current === 'race') this.inp.nitro = true; },
@@ -896,7 +1006,8 @@ const Race = {
       for (let i = 0; i < 3; i++) if (!this.lampOn[i] && this.clock >= this.sched[i]) {
         this.lampOn[i] = true; $('lamp' + (i + 1)).classList.add('on'); Sound.tone(520, 0.12, 'square', 0.1);
       }
-      if (clutchReleased) {
+      // Sebelum lampu hijau: gas tanpa tahan kopling ATAU lepas kopling kepagian = false start
+      if ((inp.gas && !inp.clutch) || clutchReleased) {
         this.falseStart();
       } else if (this.clock >= this.greenAt) {
         this.state = 'run'; this.goClock = this.clock; this.greenWall = performance.now();
@@ -906,6 +1017,9 @@ const Race = {
       stepRunner(ai, false, false, dt, { clutch: true, lockStart: true });
     } else if (this.state === 'run' || this.state === 'done') {
       const tRace = this.clock - this.goClock;
+      if (clutchReleased && this.reaction === null) {
+        this.reaction = (performance.now() - this.greenWall) / 1000;
+      }
       stepRunner(p, inp.gas, inp.nitro, dt, { clutch: !!inp.clutch, brake: !!inp.brake });
       const aiGas = tRace >= ai.reactDelay;
       const aiNit = aiGas && ai.nitroPlan && ai.dist >= ai.nitroAt && !ai.finished;
@@ -1011,8 +1125,8 @@ const Race = {
     drawFinishLine(g, frontX + (RACE_LEN - p.dist) * PXM);
     this.drawTree(g, frontX + 44 - sc);
     const aiX = PLAYER_X + (ai.dist - p.dist) * 3.5;
-    drawCar(g, aiX, AI_GROUND, CAR_S, ai.color, ai.rim, ai.wheelAng);
-    drawCar(g, PLAYER_X, PLAYER_GROUND, CAR_S, COLORS[save.color].c, RIMS[save.rim], p.wheelAng);
+    drawCar(g, aiX, AI_GROUND, CAR_S, ai.color, ai.rim, ai.wheelAng, ai.model);
+    drawCar(g, PLAYER_X, PLAYER_GROUND, CAR_S, COLORS[save.color].c, RIMS[save.rim], p.wheelAng, save.car);
     drawParts(g);
     if (p.v > 12) {
       const len = Math.round(30 + Math.min(110, p.v * 0.9));
@@ -1084,10 +1198,14 @@ window.addEventListener('keydown', function (e) {
   else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') Race.shift();
   else if (e.code === 'KeyN') Race.nitroDown();
   else if (e.code === 'KeyQ') Race.shiftDown();
+  else if (e.code === 'KeyC') Race.inp.clutch = true;
+  else if (e.code === 'KeyB') Race.inp.brake = true;
 });
 window.addEventListener('keyup', function (e) {
   if (e.code === 'Space') Race.gasUp();
   else if (e.code === 'KeyN') Race.nitroUp();
+  else if (e.code === 'KeyC') Race.inp.clutch = false;
+  else if (e.code === 'KeyB') Race.inp.brake = false;
 });
 document.addEventListener('touchmove', function (e) { if (!e.target.closest('.panel')) e.preventDefault(); }, { passive: false });
 document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
