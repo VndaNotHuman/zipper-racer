@@ -27,7 +27,7 @@
     <canvas id="menuCanvas" class="bg-canvas"></canvas>
     <div class="menu-box">
       <h1 class="title">ZIPPER<br><span>RACER</span></h1>
-      <div class="money-badge">UANG: $<span id="menuMoney">5000</span></div>
+      <div class="money-badge">UANG: $<span id="menuMoney">999999</span></div>
       <div class="menu-buttons">
         <button class="px-btn big green" data-action="go-race">RACE</button>
         <button class="px-btn big blue" data-action="go-garage">GARAGE</button>
@@ -36,7 +36,7 @@
     </div>
     <!-- Tombol mute suara -->
     <button id="btnMute" class="px-btn small mute-btn" data-action="toggle-mute">SUARA: ON</button>
-    <div class="version">v1.0 - pixel edition</div>
+    <div class="version">v1.2 - pixel edition</div>
   </section>
 
   <!-- ========== 2. GARAGE ========== -->
@@ -47,15 +47,20 @@
     <div class="top-bar">
       <button class="px-btn small" data-action="go-menu">&lt; MENU</button>
       <div class="screen-title">GARAGE</div>
-      <div class="money-badge small">$<span id="garageMoney">5000</span></div>
+      <div class="money-badge small">$<span id="garageMoney">999999</span></div>
     </div>
 
-    <!-- Panel kiri: stat mobil -->
+    <!-- Panel kiri: pilih mobil, stat, warna, velg -->
     <div class="panel panel-left">
+      <h3>MOBIL</h3>
+      <div id="carList" class="car-list"></div>
+
       <h3>STAT MOBIL</h3>
+      <div class="stat-row"><span>TIPE</span><b id="statType">-</b></div>
       <div class="stat-row"><span>HP</span><b id="statHp">0</b></div>
       <div class="stat-row"><span>TORSI</span><b id="statTorque">0</b></div>
       <div class="stat-row"><span>BERAT</span><b id="statWeight">0</b></div>
+      <div class="stat-row"><span>GRIP</span><b id="statGrip">0</b></div>
 
       <h3>WARNA</h3>
       <div id="colorList" class="swatch-list"></div>
@@ -78,7 +83,7 @@
     <div class="top-bar">
       <button class="px-btn small" data-action="go-menu">&lt; MENU</button>
       <div class="screen-title">DYNO TEST</div>
-      <div class="money-badge small">$<span id="dynoMoney">5000</span></div>
+      <div class="money-badge small">$<span id="dynoMoney">999999</span></div>
     </div>
 
     <!-- Hasil dyno -->
@@ -124,7 +129,7 @@
       </div>
       <div class="hud-block hud-dist">
         <div class="hud-label">JARAK</div>
-        <b id="distVal">0</b><small>/402 m</small>
+        <b id="distVal">0</b><small>/1000 m</small>
       </div>
       <div class="hud-block hud-boost">
         <div class="hud-label">BOOST</div>
@@ -147,7 +152,7 @@
     <div class="slip">
       <h2 id="slipResult" class="slip-result">MENANG</h2>
       <div class="slip-row"><span>REAKSI</span><b id="slipReaction">0.000 s</b></div>
-      <div class="slip-row"><span>WAKTU 402m</span><b id="slipTime">0.00 s</b></div>
+      <div class="slip-row"><span>WAKTU 1000m</span><b id="slipTime">0.00 s</b></div>
       <div class="slip-row"><span>TOP SPEED</span><b id="slipTopSpeed">0 km/h</b></div>
       <div class="slip-row"><span>HADIAH</span><b id="slipReward">$0</b></div>
       <div class="slip-buttons">
@@ -159,7 +164,6 @@
 
 </div>
 
-<!-- Script game (file ke-3, nanti dikirim) -->
 <script src="js/game.js"></script>
 </body>
 </html>
