@@ -14,7 +14,7 @@
   --blue: #3b8bff;
   --orange: #ff9f1c;
   --red: #ff3b3b;
-  --btn: clamp(80px, 26vh, 130px); /* ukuran dasar tombol kontrol race */
+  --btn: clamp(80px, 26vh, 130px);
 }
 
 /* ---------- 2. RESET & KUNCI LAYAR (anti scroll/zoom) ---------- */
@@ -36,8 +36,8 @@ html, body {
   color: var(--ink);
   font-family: "Courier New", Courier, monospace;
   font-weight: 900;
-  touch-action: none;          /* matikan scroll & pinch zoom */
-  overscroll-behavior: none;   /* matikan tarik-untuk-refresh */
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 /* ---------- 3. CANVAS PIXEL ---------- */
@@ -90,7 +90,7 @@ canvas {
   #app { visibility: hidden; }
 }
 
-/* ---------- 6. TOMBOL PIXEL (dipakai di mana-mana) ---------- */
+/* ---------- 6. TOMBOL PIXEL ---------- */
 .px-btn {
   font-family: inherit;
   font-weight: 900;
@@ -223,10 +223,10 @@ canvas {
   box-shadow: inset 0 0 0 3px #3a3a7a;
   padding: 8px 10px;
   overflow-y: auto;
-  touch-action: pan-y;               /* panel boleh di-scroll vertikal */
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
-.panel-left  { left: 8px;  width: 28vw; min-width: 170px; }
+.panel-left  { left: 8px;  width: 30vw; min-width: 185px; }
 .panel-right { right: 8px; width: 32vw; min-width: 190px; }
 .panel h3 {
   margin: 8px 0 6px;
@@ -236,20 +236,51 @@ canvas {
 }
 .panel h3:first-child { margin-top: 0; }
 
+.car-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.car-btn {
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: left;
+  color: #ddd;
+  background: #0d0d24;
+  border: 3px solid #000;
+  padding: 5px 6px;
+  cursor: pointer;
+}
+.car-btn small {
+  display: block;
+  font-size: 8px;
+  color: #8888aa;
+  margin-top: 1px;
+}
+.car-btn.selected {
+  background: #1f3b70;
+  color: #ffd43b;
+  outline: 2px solid #ffd43b;
+  outline-offset: -1px;
+}
+
 .stat-row {
   display: flex;
   justify-content: space-between;
-  font-size: 14px;
-  padding: 3px 0;
+  font-size: 12px;
+  padding: 2px 0;
   border-bottom: 2px dotted #3a3a7a;
 }
 .stat-row b { color: var(--green); }
 
-/* Kotak pilihan warna & velg (diisi lewat JS) */
+/* Kotak pilihan warna & velg */
 .swatch-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border: 3px solid #000;
   cursor: pointer;
   box-shadow: inset -3px -3px 0 rgba(0, 0, 0, 0.35), inset 3px 3px 0 rgba(255, 255, 255, 0.3);
@@ -259,7 +290,7 @@ canvas {
   outline-offset: 1px;
 }
 
-/* Daftar upgrade (diisi lewat JS) */
+/* Daftar upgrade */
 .upgrade-list { display: flex; flex-direction: column; gap: 8px; }
 .upgrade-item {
   display: flex;
@@ -296,12 +327,27 @@ canvas {
   z-index: 3;
 }
 
-/* ---------- 12. RACE: TOMBOL KELUAR ---------- */
+/* ---------- 12. RACE: LAYAR & TOMBOL KELUAR ---------- */
+#screen-race {
+  height: 100vh;
+  height: 100dvh;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
 .race-exit {
   position: absolute;
-  top: 8px;
-  left: max(8px, env(safe-area-inset-left));
-  z-index: 5;
+  top: max(6px, env(safe-area-inset-top));
+  left: max(6px, env(safe-area-inset-left));
+  z-index: 10;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+@media (max-height: 420px) {
+  .race-exit {
+    transform: scale(0.88);
+    transform-origin: top left;
+  }
 }
 
 /* ---------- 13. RACE: LAMPU START (Christmas tree) ---------- */
@@ -321,7 +367,6 @@ canvas {
   width: clamp(18px, 6vh, 30px);
   height: clamp(18px, 6vh, 30px);
   background: #2b2b2b;
-  /* bentuk bulat versi pixel (segi delapan) */
   clip-path: polygon(25% 0, 75% 0, 100% 25%, 100% 75%, 75% 100%, 25% 100%, 0 75%, 0 25%);
 }
 .lamp.on       { background: var(--yellow); }
@@ -332,13 +377,12 @@ canvas {
   position: absolute;
   inset: 0;
   z-index: 3;
-  pointer-events: none;   /* HUD tidak menghalangi sentuhan */
+  pointer-events: none;
 }
 .hud-block { position: absolute; }
 .hud-label { font-size: 11px; color: #bbb; text-shadow: 1px 1px 0 #000; }
 .hud-block small { font-size: 12px; color: #ccc; margin-left: 4px; }
 
-/* RPM bar (kiri atas) */
 .hud-rpm {
   top: 8px;
   left: 58px;
@@ -359,18 +403,16 @@ canvas {
   width: 0%;
   background: var(--green);
 }
-#rpmFill.hot { background: var(--red); }     /* RPM masuk zona merah */
+#rpmFill.hot { background: var(--red); }
 #rpmRedZone {
   position: absolute;
   top: 0;
   right: 0;
   height: 100%;
-  width: 18%;                                 /* bisa diubah dari JS */
+  width: 18%;
   background: repeating-linear-gradient(45deg,
     rgba(255, 40, 40, 0.75) 0 4px, rgba(120, 0, 0, 0.75) 4px 8px);
 }
-
-/* Gear besar (bawah RPM) */
 .hud-gear {
   top: 46px;
   left: 58px;
@@ -382,8 +424,6 @@ canvas {
   color: var(--yellow);
   text-shadow: 3px 3px 0 #000;
 }
-
-/* Speed (kanan atas) */
 .hud-speed {
   top: 6px;
   right: max(12px, env(safe-area-inset-right));
@@ -394,16 +434,12 @@ canvas {
   color: #fff;
   text-shadow: 3px 3px 0 #000;
 }
-
-/* Jarak (bawah speed) */
 .hud-dist {
   top: clamp(44px, 16vh, 70px);
   right: max(12px, env(safe-area-inset-right));
   text-align: right;
 }
 .hud-dist b { font-size: 22px; color: var(--green); text-shadow: 2px 2px 0 #000; }
-
-/* Boost bar (di atas tombol NITRO) */
 .hud-boost {
   left: max(14px, env(safe-area-inset-left));
   bottom: calc(var(--btn) + 26px);
@@ -425,10 +461,10 @@ canvas {
 #raceMsg {
   position: absolute;
   left: 50%;
-  top: 38%;
+  top: 34%;
   transform: translate(-50%, -50%);
   z-index: 6;
-  font-size: clamp(24px, 9vh, 48px);
+  font-size: clamp(22px, 8vh, 44px);
   text-align: center;
   white-space: nowrap;
   text-shadow: 3px 3px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000;
@@ -471,7 +507,6 @@ canvas {
     0 0 0 #000;
   filter: brightness(1.25);
 }
-/* GAS: kanan bawah, lebar */
 .ctrl-btn.gas {
   right: max(14px, env(safe-area-inset-right));
   bottom: 14px;
@@ -480,7 +515,6 @@ canvas {
   font-size: clamp(22px, 7vh, 34px);
   background: #22a63e;
 }
-/* SHIFT: tepat di atas GAS */
 .ctrl-btn.shift {
   right: max(14px, env(safe-area-inset-right));
   bottom: calc(var(--btn) + 28px);
@@ -489,7 +523,6 @@ canvas {
   font-size: clamp(18px, 6vh, 28px);
   background: #e07b00;
 }
-/* NITRO: kiri bawah */
 .ctrl-btn.nitro {
   left: max(14px, env(safe-area-inset-left));
   bottom: 14px;
