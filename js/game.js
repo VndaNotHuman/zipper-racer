@@ -146,7 +146,7 @@ function loadSave() {
     } else if (d.carsUp && typeof d.carsUp === 'object') {
       CARS.forEach(function (c) {
         const u = d.carsUp[c.id];
-        if (!u || isLegacyMaxed(u)) {
+        if (!u) {
           s.carsUp[c.id] = emptyUp();
         } else {
           UPGRADES.forEach(function (up) {
@@ -517,7 +517,7 @@ function getHeatGrip(heat) {
   const h = clamp(heat || 0, 0, 1);
   if (h < 0.45) return 0.65;
   if (h <= 0.80) return 1.12;
-  return 0.75;
+return 0.92;
 }
 function newRunner(stats, gears, finalDrive) {
   return {
@@ -875,8 +875,7 @@ const Dyno = {
       this.t += dt; this.rpm = 1500 + (MAX_RPM - 1500) * Math.min(1, this.t / DUR);
       this.curveTo = this.rpm;
       const gIdx = clamp(Math.floor((this.t / DUR) * 6), 0, 5);
-      const gearMul = 0.92 + 0.08 * (save.gears[gIdx] / DEFAULT_GEARS[gIdx]) * (save.finalDrive / DEFAULT_FINAL);
-      const tq = st.torque * torqueCurve(this.rpm) * clamp(gearMul, 0.85, 1.15);
+const tq = st.torque * torqueCurve(this.rpm);
       this.maxTq = Math.max(this.maxTq, tq); this.maxHp = Math.max(this.maxHp, hpAt(tq, this.rpm));
       $('dynoMaxHp').textContent = Math.round(this.maxHp) + ' HP';
       $('dynoMaxTq').textContent = Math.round(this.maxTq) + ' Nm';
@@ -1140,7 +1139,7 @@ const Race = {
     ai.color = COLORS[ci].c; ai.rim = RIMS[Math.floor(Math.random() * RIMS.length)];
     ai.reactDelay = rand(0.12, 0.35); ai.shiftAt = pickAiShift();
     ai.nitroPlan = Math.random() < 0.8; ai.nitroAt = rand(60, 200);
-    ai.heat = 0.1; ai.targetHeat = rand(0.25, 0.98);
+    ai.heat = 0.1; ai.targetHeat = rand(0.5, 0.78);
     this.ai = ai; parts = []; this.heat = 0.15; Dash.held = {}; Dash.ptr = {};
     this.clock = 0; this.burnoutLeft = 3.0; this.graceTimer = 0; this.gasClearedAfterBurnout = true;
     this.state = 'burnout'; this.reaction = null; this.endTimer = 0; this.nitroPrev = false; this.prevClutch = false;
@@ -1231,7 +1230,7 @@ const Race = {
         this.lampOn[i] = true; $('lamp' + (i + 1)).classList.add('on'); Sound.tone(520, 0.12, 'square', 0.1);
       }
       // Setelah masa napas burnout & gas dilepas sekali, aturan false start berlaku normal
-      if (this.graceTimer <= 0 && this.gasClearedAfterBurnout && ((inp.gas && !inp.clutch) || clutchReleased)) {
+      if (this.graceTimer <= 0 && ((this.gasClearedAfterBurnout && inp.gas && !inp.clutch) || clutchReleased)) {
         this.falseStart();
       } else if (this.clock >= this.greenAt) {
         this.state = 'run'; this.goClock = this.clock; this.greenWall = performance.now();
@@ -1253,7 +1252,7 @@ const Race = {
       if (this.state === 'run') {
         if (p.finished) { this.state = 'done'; this.endTimer = 0; showMsg('FINISH!', 'info'); Sound.tone(1000, 0.3, 'square', 0.12); }
         else if (tRace > 50) { this.finishRace(false); return; }
-        else if (p.rpm >= 7900 && !p.warned && p.shiftTimer <= 0 && p.gear < 6) { p.warned = true; showMsg('SHIFT!!', 'bad'); }
+        else if (p.rpm >= 7600 && !p.warned && p.shiftTimer <= 0 && p.gear < 6) { p.warned = true; showMsg('SHIFT!!', 'bad'); }
       } else {
         this.endTimer += dt;
         if (this.endTimer >= 2.0) { this.finishRace(false); return; }
@@ -1271,7 +1270,7 @@ const Race = {
   effects(dt) {
     const p = this.p, ai = this.ai;
     if (this.state !== 'burnout') {
-      p.heat = clamp(p.heat + (p.slipping ? 0.25 : -0.05) * dt, 0, 1);
+      p.heat = clamp(p.heat + (p.slipping ? 0.08 : -0.05) * dt, 0, 1);
       this.heat = p.heat;
     }
     const pex = PLAYER_X - 6, pey = PLAYER_GROUND - 10;
