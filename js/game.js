@@ -208,7 +208,7 @@ function drawCar(g, x, ground, s, color, rim, ang) {
   R(-2, 10, 3, 1, '#8a8a8a');
   g.fillStyle = '#050505'; fillDisc(g, 9, 9, 6, 14); fillDisc(g, 35, 9, 6, 14);
   drawWheel(g, 9, 9, rim.c, rim.spokes, ang);
-    drawWheel(g, 35, 9, rim.c, rim.spokes, ang);
+  drawWheel(g, 35, 9, rim.c, rim.spokes, ang);
   g.restore();
 }
 function makeCityLayer(P, groundY, seed, hMin, hMax, base, density) {
@@ -310,10 +310,16 @@ function drawParts(g) {
     g.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
   }
 }
+function getHeatGrip(heat) {
+  const h = clamp(heat || 0, 0, 1);
+  if (h < 0.45) return 0.65;
+  if (h <= 0.80) return 1.12;
+  return 0.75;
+}
 function newRunner(stats) {
   return { stats: stats, v: 0, dist: 0, rpm: IDLE, gear: 1, shiftTimer: 0, boostTimer: 0, penaltyTimer: 0,
            nitro: 1, nitroOn: false, top: 0, wheelAng: 0, finished: false, finishT: null,
-           perfects: 0, slipping: false, warned: false };
+           perfects: 0, slipping: false, warned: false, heat: 0.15, targetHeat: 0.6 };
 }
 function classifyShift(rpm) {
   if (rpm >= SHIFT.perfectMin && rpm <= SHIFT.perfectMax) return 'perfect';
@@ -333,7 +339,11 @@ function doShift(r) {
   r.gear++; r.shiftTimer = st; r.warned = false;
   return kind;
 }
-function stepRunner(r, gas, nitroHeld, dt) {
+function stepRunner(r, gas, nitroHeld, dt, opts) {
+  const o = opts || {};
+  const clutch = !!o.clutch;
+  const brake = !!o.brake;
+  const lockStart = !!o.lockStart;
   const s = r.stats;
   if (r.finished) { gas = false; nitroHeld = false; }
   const ratio = GEARS[r.gear - 1] * FINAL;
@@ -342,29 +352,42 @@ function stepRunner(r, gas, nitroHeld, dt) {
   r.slipping = false;
   if (nitroHeld && r.nitro > 0) { r.nitroOn = true; r.nitro = Math.max(0, r.nitro - dt / s.nitroDur); }
   else r.nitroOn = false;
-  if (r.shiftTimer > 0) {
+
+  if (clutch) {
+    const targetRpm = gas ? MAX_RPM : IDLE;
+    const rate = gas ? 9500 : 6000;
+    r.rpm = clamp(r.rpm + (targetRpm - r.rpm) * Math.min(1, (rate / MAX_RPM) * dt * 5), IDLE, MAX_RPM);
+    force = 0;
+  } else if (r.shiftTimer > 0) {
     r.shiftTimer -= dt;
     r.rpm += (Math.max(IDLE, rpmLock) - r.rpm) * Math.min(1, dt * 10);
+  } else if (lockStart) {
+    r.v = 0; r.dist = 0;
+    r.rpm = gas ? Math.min(LAUNCH_RPM, r.rpm + 8500 * dt) : Math.max(IDLE, r.rpm - 5000 * dt);
   } else {
     const launching = gas && r.gear === 1 && rpmLock < LAUNCH_RPM;
     if (launching) { r.rpm = Math.min(LAUNCH_RPM, r.rpm + 9000 * dt); r.slipping = r.v < 8; }
     else r.rpm += (Math.max(IDLE, rpmLock) - r.rpm) * Math.min(1, dt * 25);
     if (gas && r.rpm < CUT_RPM) {
-      let mult = 1;
+      let mult = getHeatGrip(r.heat);
       if (r.nitroOn) mult += s.nitroPow;
       if (r.boostTimer > 0) mult += 0.12;
       if (r.penaltyTimer > 0) mult *= 0.82;
       force = s.torque * torqueCurve(r.rpm) * ratio * s.eff / WHEEL_R * mult;
-      const trac = s.mu * s.weight * GRAV * 0.65;
+      const trac = s.mu * s.weight * GRAV * 0.65 * getHeatGrip(r.heat);
       if (force > trac) { force = trac; r.slipping = true; }
-    } else if (!gas) force = -400;
+    } else if (!gas) {
+      force = -120;
+    }
   }
+  if (brake) force -= s.weight * GRAV * 1.4;
+
   const drag = 0.12 * r.v * r.v + 0.012 * s.weight * GRAV;
   const mEff = s.weight * (1.04 + 0.0015 * ratio * ratio);
   const a = (force - (r.v > 0.01 ? drag : 0)) / mEff;
-  r.v = Math.max(0, r.v + a * dt);
+  r.v = lockStart ? 0 : Math.max(0, r.v + a * dt);
   if (r.finished) r.v = Math.max(0, r.v - (r.v * 0.5 + 2) * dt);
-  r.dist += r.v * dt;
+  if (!lockStart) r.dist += r.v * dt;
   r.wheelAng += (r.v / WHEEL_R) * dt * 1.2;
   if (r.rpm > 30000) r.rpm = 30000;
   r.top = Math.max(r.top, r.v * 3.6);
@@ -389,7 +412,6 @@ function makeAiStats(p) {
   return { torque: p.torque * rand(0.95, 1.05), weight: p.weight * rand(0.98, 1.03), mu: p.mu, eff: p.eff,
            shiftTime: p.shiftTime + 0.02, nitroPow: p.nitroPow, nitroDur: p.nitroDur };
 }
-/* canvas dashboard (HUD ala Pixel Car Racer) dibuat lewat JS, HUD lama di HTML disembunyiin */
 const dashEl = document.createElement('canvas');
 dashEl.id = 'dashCanvas';
 $('screen-race').appendChild(dashEl);
@@ -426,7 +448,7 @@ const Menu = {
   enter() { updateMuteBtn(); },
   update(dt) { this.t += dt; },
   draw() {
-      const g = ctx.menu, W = cv.menu.width;
+    const g = ctx.menu, W = cv.menu.width;
     drawCity(g, W, this.t * 40, this.t);
     drawRoad(g, W, this.t * 160);
     const x = ((this.t * 70) % (W + 140)) - 100;
@@ -602,16 +624,11 @@ const Dyno = {
     g.fillStyle = '#4dd0ff'; g.fillText('TORSI', gx + 24, gy + 10);
   }
 };
-/* =====================================================
-   DASHBOARD ala Pixel Car Racer
-   Semua digambar di canvas #dashCanvas, sentuhan dibaca lewat pointer (multi-touch)
-   Tombol: gas, rem, kopling, NOS, + (naik gigi), - (turun gigi)
-   ===================================================== */
-const SCENE_SHIFT = 40;                              // pemandangan digeser ke atas biar dashboard muat
-const GAUGE_RPM_MAX = 10, GAUGE_SPD_MAX = 500;       // skala angka di speedometer
-const GA0 = Math.PI * 0.75, GSWEEP = Math.PI * 1.5;  // jarum mulai kiri-bawah, muter 270 derajat
+const SCENE_SHIFT = 40;
+const GAUGE_RPM_MAX = 10, GAUGE_SPD_MAX = 500;
+const GA0 = Math.PI * 0.75, GSWEEP = Math.PI * 1.5;
 const GEAR_COLS = ['#ff3b30', '#ff9f1c', '#ffd43b', '#3ddc5a', '#33c3ff', '#3b82ff'];
-function dashLayout(W) {                             // posisi semua kontrol (satuan pixel virtual)
+function dashLayout(W) {
   const cx = Math.round(W / 2);
   return { cx: cx, cy: 156, r: 24, gl: cx - 34, gr: cx + 34,
     gas:    { x: W - 42, y: 122, w: 30, h: 56 },
@@ -626,32 +643,32 @@ function drawGauge(g, cx, cy, r, val, max, step, labelEvery, redFrom, title, sub
   g.fillStyle = '#000'; fillDisc(g, cx, cy, r + 2);
   g.fillStyle = '#2a2a33'; fillDisc(g, cx, cy, r + 1);
   g.fillStyle = '#0c0c12'; fillDisc(g, cx, cy, r - 1);
-  g.fillStyle = '#e02020';                                              // zona merah
+  g.fillStyle = '#e02020';
   for (let a = GA0 + redFrom / max * GSWEEP; a <= GA0 + GSWEEP; a += 0.02)
     for (let k = 5; k <= 6; k++) { const q = gaugePt(a, r - k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
   const n = Math.round(max / step);
   g.font = 'bold ' + (fs || 6) + 'px monospace'; g.textAlign = 'center';
-  for (let i = 0; i <= n; i++) {                                        // garis skala + angka
+  for (let i = 0; i <= n; i++) {
     const a = GA0 + i / n * GSWEEP, major = i % labelEvery === 0;
     g.fillStyle = major ? '#ffffff' : '#8a8a99';
     for (let k = 2; k <= (major ? 4 : 3); k++) { const q = gaugePt(a, r - k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
     if (major) { const q = gaugePt(a, r - 11, cx, cy); g.fillText(String(Math.round(i * step)), q[0], q[1] + 2); }
   }
-  g.font = 'bold 5px monospace'; g.fillStyle = '#9a9aaa'; g.fillText(title, cx, cy + 10);    // judul di celah bawah
+  g.font = 'bold 5px monospace'; g.fillStyle = '#9a9aaa'; g.fillText(title, cx, cy + 10);
   if (sub) { g.font = '4px monospace'; g.fillStyle = '#777788'; g.fillText(sub, cx, cy + 20); }
-  const a = GA0 + clamp(val / max, 0, 1) * GSWEEP;                      // jarum
+  const a = GA0 + clamp(val / max, 0, 1) * GSWEEP;
   g.fillStyle = '#ff3b30';
   for (let k = 0; k <= r - 4; k += 0.5) { const q = gaugePt(a, k, cx, cy); g.fillRect(q[0], q[1], 1, 1); }
   g.fillStyle = '#b0b0b8'; fillDisc(g, cx, cy, 2);
 }
-function pxPad(g, x, y, w, h, col, down) {                              // tombol kotak pixel ada bevel
+function pxPad(g, x, y, w, h, col, down) {
   const o = down ? 1 : 0;
   g.fillStyle = '#000'; g.fillRect(x - 1, y - 1 + o, w + 2, h + 2);
   g.fillStyle = col; g.fillRect(x, y + o, w, h);
   g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y + o, w, 1); g.fillRect(x, y + o, 1, h);
   g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + o + h - 1, w, 1); g.fillRect(x + w - 1, y + o, 1, h);
 }
-function pxChecker(g, x, y, w, h, c1, c2) {                             // motif kotak-kotak di pedal
+function pxChecker(g, x, y, w, h, c1, c2) {
   for (let yy = 0; yy < h; yy += 4) for (let xx = 0; xx < w; xx += 4) {
     g.fillStyle = (((xx >> 2) + (yy >> 2)) & 1) ? c1 : c2;
     g.fillRect(x + xx, y + yy, Math.min(4, w - xx), Math.min(4, h - yy));
@@ -670,10 +687,9 @@ function pxPlusMinus(g, r, plus, down) {
   g.fillStyle = '#ffffff'; g.fillRect(mx - 4, my, 9, 2);
   if (plus) g.fillRect(mx, my - 4, 2, 10);
 }
-
 const Dash = {
   held: {}, ptr: {},
-  hit(x, y) {                                                           // sentuhan kena tombol yang mana
+  hit(x, y) {
     const L = dashLayout(cv.dash.width);
     const inR = function (r, pad) { return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad; };
     if (Math.hypot(x - L.nos.cx, y - L.nos.cy) <= L.nos.r + 6) return 'nos';
@@ -706,15 +722,13 @@ const Dash = {
     if (!p) return;
     const L = dashLayout(W), h = this.held, cx = L.cx;
     g.clearRect(0, 0, W, VH);
-    g.fillStyle = '#2e8b3a'; g.fillRect(0, 140, W, 6);                  // rumput
+    g.fillStyle = '#2e8b3a'; g.fillRect(0, 140, W, 6);
     g.fillStyle = '#226b2c'; g.fillRect(0, 146, W, 4);
-    g.fillStyle = '#08080c'; g.fillRect(0, 150, W, 30);                 // dashboard
+    g.fillStyle = '#08080c'; g.fillRect(0, 150, W, 30);
 
-    // --- dua speedometer ---
     drawGauge(g, L.gl, L.cy, L.r, p.rpm / 1000, GAUGE_RPM_MAX, 1, 2, SHIFT.perfectMin / 1000, 'RPM', 'x1000');
     drawGauge(g, L.gr, L.cy, L.r, p.v * 3.6, GAUGE_SPD_MAX, 50, 2, GAUGE_SPD_MAX * 0.9, 'KMH', '', 5);
 
-    // --- tengah: lampu shift + panah ---
     const hot = p.rpm >= SHIFT.perfectMin;
     g.fillStyle = '#000'; fillDisc(g, cx, 146, 7);
     g.fillStyle = hot ? '#ff3030' : '#4a1212'; fillDisc(g, cx, 146, 6);
@@ -723,25 +737,21 @@ const Dash = {
     g.fillRect(cx - 8, 134, 1, 1); g.fillRect(cx - 9, 135, 3, 1); g.fillRect(cx - 10, 136, 5, 1);
     g.fillRect(cx + 10, 136, 1, 1); g.fillRect(cx + 9, 135, 3, 1); g.fillRect(cx + 8, 134, 5, 1);
 
-    // --- angka kecepatan digital ---
     g.fillStyle = '#555'; g.fillRect(cx - 21, 165, 42, 15);
     g.fillStyle = '#000'; g.fillRect(cx - 20, 166, 40, 13);
     g.font = 'bold 9px monospace'; g.textAlign = 'right'; g.fillStyle = '#ffffff';
     g.fillText(String(Math.round(p.v * 3.6)), cx + 7, 176);
     g.font = '5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('KMH', cx + 9, 176);
 
-    // --- indikator gear: bar warna-warni + angka besar ---
-    const gx = cx - 80, gearTxt = Race.state === 'wait' ? 'N' : String(p.gear);
-    const lit = Race.state === 'wait' ? 0 : p.gear;
+    const gx = cx - 80, gearTxt = Race.state === 'burnout' ? 'N' : String(p.gear);
+    const lit = Race.state === 'burnout' ? 0 : p.gear;
     g.font = 'bold 5px monospace'; g.textAlign = 'left'; g.fillStyle = '#9a9aaa'; g.fillText('GEAR', gx, 151);
     for (let i = 0; i < 6; i++) { g.fillStyle = i < lit ? GEAR_COLS[i] : '#22222a'; g.fillRect(gx, 174 - i * 4, 8, 3); }
     g.font = 'bold 18px monospace'; g.fillStyle = '#ffd43b'; g.fillText(gearTxt, gx + 10, 172);
 
-    // --- tombol + (naik gigi) dan - (turun gigi) ---
     pxPlusMinus(g, L.up, true, h.up > 0);
     pxPlusMinus(g, L.dn, false, h.dn > 0);
 
-    // --- NOS + isi nitro ---
     const nd = h.nos > 0 ? 1 : 0, n = L.nos;
     g.fillStyle = '#000'; fillDisc(g, n.cx, n.cy + nd, n.r + 1);
     g.fillStyle = p.nitro > 0.001 ? '#d62020' : '#5a2a2a'; fillDisc(g, n.cx, n.cy + nd, n.r);
@@ -750,18 +760,20 @@ const Dash = {
     g.fillStyle = '#000'; g.fillRect(n.cx - 11, 160, 22, 5);
     g.fillStyle = '#3b8bff'; g.fillRect(n.cx - 10, 161, Math.round(20 * p.nitro), 3);
 
-    // --- pedal: rem, kopling, gas ---
     pxPedal(g, L.brake, h.brake > 0, 'REM');
     pxPedal(g, L.clutch, h.clutch > 0, 'KOP');
     pxPedal(g, L.gas, h.gas > 0, 'GAS');
 
-    // --- kiri atas: TIRE HEAT ---
-    g.font = 'bold 6px monospace'; g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText('TIRE HEAT', 32, 10);
-    g.fillStyle = '#000'; g.fillRect(31, 12, 68, 9);
-    const heatLit = Math.ceil((Race.heat || 0) * 6);
-    for (let i = 0; i < 6; i++) { g.fillStyle = i < heatLit ? (i >= 5 ? '#ff3b30' : (i >= 4 ? '#ffd43b' : '#3ddc5a')) : '#2a2a33'; g.fillRect(32 + i * 11, 13, 10, 7); }
+    const hx = 56, hy = 12;
+    g.font = 'bold 6px monospace'; g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText('TIRE HEAT', hx, hy - 2);
+    g.fillStyle = '#000'; g.fillRect(hx - 1, hy, 68, 9);
+    const heatLit = Math.round(clamp(Race.heat || 0, 0, 1) * 6);
+    for (let i = 0; i < 6; i++) {
+      let col = '#2a2a33';
+      if (i < heatLit) col = i >= 5 ? '#ff3b30' : (i >= 2 ? '#3ddc5a' : '#33c3ff');
+      g.fillStyle = col; g.fillRect(hx + i * 11, hy + 1, 10, 7);
+    }
 
-    // --- tengah atas: bar progress, aku vs lawan ---
     const bw = 100, bx = cx - 50, by = 9;
     const mk = function (x, y, c) { g.fillStyle = '#000'; g.fillRect(x - 3, y - 1, 7, 7); g.fillStyle = c; g.fillRect(x - 2, y, 5, 5); };
     g.fillStyle = '#000'; g.fillRect(bx - 1, by - 1, bw + 2, 5);
@@ -771,14 +783,13 @@ const Dash = {
     mk(Math.round(bx + clamp(ai.dist / RACE_LEN, 0, 1) * bw), by + 5, ai.color);
     mk(Math.round(bx + clamp(p.dist / RACE_LEN, 0, 1) * bw), by - 7, COLORS[save.color].c);
 
-    // --- kanan atas: timer ---
     const t = Race.state === 'run' ? Math.max(0, Race.clock - Race.goClock) : (p.finished && p.finishT != null ? p.finishT : 0);
     g.fillStyle = '#444'; g.fillRect(W - 66, 3, 60, 17);
     g.fillStyle = '#000'; g.fillRect(W - 65, 4, 58, 15);
     g.font = 'bold 11px monospace'; g.textAlign = 'right'; g.fillStyle = '#9cff9c'; g.fillText(t.toFixed(3), W - 10, 16);
   }
 };
-(function () {                                       // baca sentuhan di dashboard (multi-touch)
+(function () {
   const el = cv.dash;
   el.addEventListener('pointerdown', function (e) {
     e.preventDefault();
@@ -797,8 +808,8 @@ const Dash = {
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { el.addEventListener(ev, up); });
 })();
 const Race = {
-  state: 'idle', clock: 0, goClock: 0, greenWall: 0, endTimer: 0, reaction: null, nitroPrev: false,
-  p: null, ai: null, inp: { gas: false, nitro: false }, sched: [], lampOn: [], greenAt: 3,
+  state: 'idle', clock: 0, goClock: 0, greenWall: 0, endTimer: 0, reaction: null, nitroPrev: false, prevClutch: false, burnoutLeft: 3.0,
+  p: null, ai: null, inp: { gas: false, nitro: false, brake: false, clutch: false }, sched: [], lampOn: [], greenAt: 3,
   enter() {
     Sound.init();
     const ps = computeStats(save.up);
@@ -808,30 +819,31 @@ const Race = {
     ai.color = COLORS[ci].c; ai.rim = RIMS[Math.floor(Math.random() * RIMS.length)];
     ai.reactDelay = rand(0.12, 0.35); ai.shiftAt = pickAiShift();
     ai.nitroPlan = Math.random() < 0.8; ai.nitroAt = rand(60, 200);
-    this.ai = ai; parts = []; this.heat = 0; Dash.held = {}; Dash.ptr = {};
-    this.clock = 0; this.state = 'wait'; this.reaction = null; this.endTimer = 0; this.nitroPrev = false;
-    this.inp = { gas: false, nitro: false };
+    ai.heat = 0.1; ai.targetHeat = rand(0.25, 0.98);
+    this.ai = ai; parts = []; this.heat = 0.15; Dash.held = {}; Dash.ptr = {};
+    this.clock = 0; this.burnoutLeft = 3.0; this.state = 'burnout';
+    this.reaction = null; this.endTimer = 0; this.nitroPrev = false; this.prevClutch = false;
+    this.inp = { gas: false, nitro: false, brake: false, clutch: false };
     this.sched = [1.2, 1.8, 2.4]; this.lampOn = [false, false, false]; this.greenAt = 3.0 + rand(0, 0.5);
     ['lamp1', 'lamp2', 'lamp3', 'lampGreen'].forEach(function (id) { $(id).classList.remove('on'); });
     $('rpmRedZone').style.width = ((MAX_RPM - SHIFT.perfectMin) / MAX_RPM * 100) + '%';
-    this.hud(); showMsg('SIAP-SIAP!', 'info');
+    this.hud(); showMsg('HEAT YOUR TIRES (REM + GAS)', 'info');
     Sound.engineStart();
   },
   leave() {
     Sound.engineStop(); Sound.nitroStop();
     ['btnGas', 'btnShift', 'btnNitro'].forEach(function (id) { $(id).classList.remove('pressed'); });
-    this.inp = { gas: false, nitro: false };
+    this.inp = { gas: false, nitro: false, brake: false, clutch: false };
   },
   gasDown() {
     if (current !== 'race') return;
     this.inp.gas = true;
-    if (this.state === 'wait') this.falseStart();
-    else if (this.state === 'run' && this.reaction === null) this.reaction = (performance.now() - this.greenWall) / 1000;
+    if (this.state === 'run' && this.reaction === null) this.reaction = (performance.now() - this.greenWall) / 1000;
   },
   gasUp() { this.inp.gas = false; },
   nitroDown() { if (current === 'race') this.inp.nitro = true; },
-    nitroUp() { this.inp.nitro = false; },
-  shiftDown() {                                       // turun gigi (tombol -)
+  nitroUp() { this.inp.nitro = false; },
+  shiftDown() {
     if (current !== 'race' || this.state !== 'run' || this.p.finished) return;
     const r = this.p;
     if (r.gear <= 1 || r.shiftTimer > 0) return;
@@ -854,22 +866,50 @@ const Race = {
   update(dt) {
     this.clock += dt;
     const p = this.p, ai = this.ai, inp = this.inp;
-    if (this.state === 'wait') {
+    const clutchReleased = this.prevClutch && !inp.clutch;
+    this.prevClutch = !!inp.clutch;
+
+    if (this.state === 'burnout') {
+      p.v = 0; p.dist = 0; ai.v = 0; ai.dist = 0;
+      if (inp.brake && inp.gas) {
+        p.rpm = Math.min(MAX_RPM, p.rpm + 9000 * dt);
+        p.heat = clamp(p.heat + 0.28 * dt, 0, 1);
+        p.wheelAng += dt * 42; p.slipping = true;
+      } else {
+        p.rpm = Math.max(IDLE, p.rpm - 5500 * dt);
+        p.heat = clamp(p.heat - 0.04 * dt, 0.05, 1);
+        p.slipping = false;
+      }
+      this.heat = p.heat;
+      if (ai.heat < ai.targetHeat) {
+        ai.heat = clamp(ai.heat + 0.24 * dt, 0, 1);
+        ai.rpm = 7200; ai.wheelAng += dt * 36; ai.slipping = true;
+      } else {
+        ai.rpm = IDLE; ai.slipping = false;
+      }
+      this.burnoutLeft -= dt;
+      if (this.burnoutLeft <= 0) {
+        this.state = 'wait'; this.clock = 0; p.slipping = false; ai.slipping = false;
+        showMsg('TAHAN KOP + GEBER GAS!', 'info');
+      }
+    } else if (this.state === 'wait') {
       for (let i = 0; i < 3; i++) if (!this.lampOn[i] && this.clock >= this.sched[i]) {
         this.lampOn[i] = true; $('lamp' + (i + 1)).classList.add('on'); Sound.tone(520, 0.12, 'square', 0.1);
       }
-      if (this.clock >= this.greenAt) {
+      if (clutchReleased) {
+        this.falseStart();
+      } else if (this.clock >= this.greenAt) {
         this.state = 'run'; this.goClock = this.clock; this.greenWall = performance.now();
-        $('lampGreen').classList.add('on'); Sound.tone(880, 0.25, 'square', 0.12); showMsg('GO!', 'perfect');
+        $('lampGreen').classList.add('on'); Sound.tone(880, 0.25, 'square', 0.12); showMsg('LEPAS KOP! GO!', 'perfect');
       }
-      stepRunner(p, false, false, dt);
+      stepRunner(p, inp.gas, false, dt, { clutch: !!inp.clutch, brake: !!inp.brake, lockStart: true });
+      stepRunner(ai, false, false, dt, { clutch: true, lockStart: true });
     } else if (this.state === 'run' || this.state === 'done') {
       const tRace = this.clock - this.goClock;
-      stepRunner(p, inp.gas && !inp.clutch, inp.nitro, dt);   // kopling diinjak = tenaga putus
-      if (inp.brake) p.v = Math.max(0, p.v - 30 * dt);        // rem
+      stepRunner(p, inp.gas, inp.nitro, dt, { clutch: !!inp.clutch, brake: !!inp.brake });
       const aiGas = tRace >= ai.reactDelay;
       const aiNit = aiGas && ai.nitroPlan && ai.dist >= ai.nitroAt && !ai.finished;
-      stepRunner(ai, aiGas, aiNit, dt);
+      stepRunner(ai, aiGas, aiNit, dt, { clutch: false });
       if (aiGas && !ai.finished && ai.shiftTimer <= 0 && ai.gear < 6 && ai.rpm >= ai.shiftAt) { doShift(ai); ai.shiftAt = pickAiShift(); }
       markFinish(p, tRace, dt); markFinish(ai, tRace, dt);
       if (this.state === 'run') {
@@ -892,15 +932,18 @@ const Race = {
   },
   effects(dt) {
     const p = this.p, ai = this.ai;
-    this.heat = clamp((this.heat || 0) + (p.slipping ? 0.9 : -0.12) * dt, 0, 1);   // tire heat (hiasan)
+    if (this.state !== 'burnout') {
+      p.heat = clamp(p.heat + (p.slipping ? 0.25 : -0.05) * dt, 0, 1);
+      this.heat = p.heat;
+    }
     const pex = PLAYER_X - 6, pey = PLAYER_GROUND - 10;
     const aiX = PLAYER_X + (ai.dist - p.dist) * 3.5, aex = aiX - 6, aey = AI_GROUND - 10;
     if (p.nitroOn) { for (let i = 0; i < 3; i++) nitroFlame(pex, pey); }
     else if (this.inp.gas && p.rpm > 5500 && Math.random() < dt * 40) flame(pex, pey, false);
-    if (p.slipping && Math.random() < dt * 60) smoke(PLAYER_X + 14, PLAYER_GROUND - 2);
+    if (p.slipping && Math.random() < dt * 75) smoke(PLAYER_X + 14, PLAYER_GROUND - 2);
     if (ai.nitroOn) { for (let i = 0; i < 3; i++) nitroFlame(aex, aey); }
     else if (ai.rpm > 5500 && ai.v > 0 && Math.random() < dt * 30) flame(aex, aey, false);
-    if (ai.slipping && Math.random() < dt * 60) smoke(aiX + 14, AI_GROUND - 2);
+    if (ai.slipping && Math.random() < dt * 65) smoke(aiX + 14, AI_GROUND - 2);
     updateParts(dt);
   },
   hud() {
@@ -930,7 +973,7 @@ const Race = {
     else Sound.tone(220, 0.4, 'sawtooth', 0.12, 110);
     go('result');
   },
-  drawTree(g, x) {                                      // lampu start model pohon drag
+  drawTree(g, x) {
     if (x < -30 || x > cv.race.width + 30) return;
     x = Math.round(x);
     const st = this.state, wait = st === 'wait' || st === 'fs', ck = this.clock;
@@ -938,7 +981,7 @@ const Race = {
     const cols = ['#ffd43b', '#ffd43b', '#ffd43b', '#ffd43b', '#ffd43b', '#3ddc5a'];
     g.fillStyle = '#000'; g.fillRect(x - 13, 59, 26, 60);
     g.fillStyle = '#15151b'; g.fillRect(x - 12, 60, 24, 58);
-    for (let i = 0; i < 7; i++) {                     // baris: pre-stage, stage, 3 kuning, hijau, merah
+    for (let i = 0; i < 7; i++) {
       const y = 65 + i * 8;
       for (let s = 0; s < 2; s++) {
         const lx = x + (s ? 6 : -6);
@@ -949,12 +992,17 @@ const Race = {
         g.fillStyle = c; fillDisc(g, lx, y, 3);
       }
     }
+    if (st === 'burnout') {
+      g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(Math.round(cv.race.width / 2) - 86, 26, 172, 16);
+      g.fillStyle = '#ffd43b'; g.font = 'bold 8px monospace'; g.textAlign = 'center';
+      g.fillText('HEAT YOUR TIRES ' + Math.max(0, this.burnoutLeft).toFixed(1) + 's', Math.round(cv.race.width / 2), 37);
+    }
   },
   draw() {
     const g = ctx.race, W = cv.race.width, p = this.p, ai = this.ai;
     if (!p) return;
     const sc = p.dist * PXM;
-    g.save(); g.translate(0, -SCENE_SHIFT);     // geser pemandangan ke atas (dashboard di bawah)
+    g.save(); g.translate(0, -SCENE_SHIFT);
     drawCity(g, W, sc, this.clock);
     drawPoles(g, W, sc);
     drawRoad(g, W, sc);
@@ -966,7 +1014,7 @@ const Race = {
     drawCar(g, aiX, AI_GROUND, CAR_S, ai.color, ai.rim, ai.wheelAng);
     drawCar(g, PLAYER_X, PLAYER_GROUND, CAR_S, COLORS[save.color].c, RIMS[save.rim], p.wheelAng);
     drawParts(g);
-    if (p.v > 12) {                                   // garis angin: makin cepat makin panjang
+    if (p.v > 12) {
       const len = Math.round(30 + Math.min(110, p.v * 0.9));
       g.fillStyle = 'rgba(255,255,255,' + (0.18 + Math.min(0.3, p.v / 400)).toFixed(2) + ')';
       for (let i = 0; i < 18; i++) {
