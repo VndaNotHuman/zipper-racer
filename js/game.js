@@ -1,7 +1,13 @@
 (function () {
 'use strict';
 const VH = 180;
-const RACE_LEN = 1000;
+let RACE_LEN = 1000;
+let RACE_LABEL = '1 KM';
+const DISTANCES = [
+  { label: '1/4 MILE', len: 402 },
+  { label: '1/2 MILE', len: 805 },
+  { label: '1 KM', len: 1000 }
+];
 const IDLE = 1000, MAX_RPM = 8000, CUT_RPM = 999999, LAUNCH_RPM = 5200;
 const WHEEL_R = 0.31, DEFAULT_FINAL = 3.9, GRAV = 9.81;
 const DEFAULT_GEARS = [3.2, 2.1, 1.5, 1.15, 0.9, 0.7];
@@ -484,7 +490,7 @@ function drawFinishLine(g, x) {
   for (let y = 118, i = 0; y < 176; y += 4, i++)
     for (let k = 0; k < 2; k++) { g.fillStyle = ((i + k) % 2) ? '#111' : '#fff'; g.fillRect(x + k * 3, y, 3, 4); }
   g.fillStyle = '#ffffff'; g.font = 'bold 8px monospace'; g.textAlign = 'center';
-  g.fillText('1km', x + 3, 110);
+  g.fillText(RACE_LABEL, x + 3, 110);
 }
 let parts = [];
 const FLAME = ['#ffffff', '#fff3a0', '#ffb02e', '#ff5a1f', '#7a2a10'];
@@ -1388,7 +1394,17 @@ function go(name) {
   updateMoney();
   if (SCENES[name].enter) SCENES[name].enter();
 }
-document.addEventListener('click', function (e) {
+const db = e.target.closest('[data-dist]');
+if (db) {
+  const d = DISTANCES[Number(db.dataset.dist)];
+  RACE_LEN = d.len; RACE_LABEL = d.label;
+  document.querySelectorAll('[data-dist]').forEach(function (b) { b.classList.remove('green'); });
+  db.classList.add('green');
+  $('distMax').textContent = '/' + d.len + ' m';
+  $('slipDistLabel').textContent = 'WAKTU ' + d.len + 'm';
+  Sound.init(); Sound.tone(720, 0.07, 'square', 0.09);
+  return;
+}
   const b = e.target.closest('[data-action]');
   if (!b) return;
   Sound.init();
