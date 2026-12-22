@@ -23,8 +23,8 @@ spriteImg.src = 'img-20261222-wa5152.png';
 const CAR_SPRITE = { kaze:0, zippy:1, vandal:2, phantom:3, titan:4, ronin:5 };
 // posisi roda per mobil [xKiri, xKanan, y] dalam pecahan cell
 const WHEEL_POS = [
-  [0.25, 0.77, 0.84], [0.23, 0.77, 0.80], [0.24, 0.76, 0.86],
-  [0.23, 0.78, 0.86], [0.21, 0.77, 0.84], [0.26, 0.79, 0.83]
+  [0.24, 0.76, 0.82], [0.22, 0.76, 0.82], [0.24, 0.79, 0.81],
+  [0.18, 0.74, 0.82], [0.21, 0.76, 0.82], [0.21, 0.76, 0.81]
 ];
 (function () {
 'use strict';
@@ -341,8 +341,7 @@ function drawSpriteCar(x, y, w, carId, rimIdx, angle) {
   const h = w * 140 / 360;
 
   // roda dulu, di belakang bodi
-  const pos = WHEEL_POS[idx];
-  const wr = w * 0.105;
+  const pos = WHEEL_POS[idx], wr = w * 0.072;
   [pos[0], pos[1]].forEach(px => {
     ctx.save();
     ctx.translate(x + px * w, y - h + pos[2] * h);
