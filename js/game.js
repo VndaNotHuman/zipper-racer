@@ -353,9 +353,16 @@ function drawSpriteCar(x, y, w, carId, rimIdx, angle) {
   });
 
   // bodi
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.arc(x + pos[0] * w, y - h + pos[2] * h, wr, 0, Math.PI * 2);
+  ctx.arc(x + pos[1] * w, y - h + pos[2] * h, wr, 0, Math.PI * 2);
+  ctx.clip('evenodd');
   ctx.drawImage(spriteCanvas,
     (idx % 2) * cellW, Math.floor(idx / 2) * cellH, cellW, cellH,
     x, y - h, w, h);
+  ctx.restore();
   return true;
 }
 function drawCar(g, x, ground, s, color, rim, ang, modelIdx, braking) {
