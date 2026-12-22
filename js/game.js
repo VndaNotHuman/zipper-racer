@@ -116,6 +116,7 @@ function defaultSave() {
     color: 0,
     rim: 0,
     mute: false,
+    aiLevel: 1,
     carsUp: carsUp,
     gears: DEFAULT_GEARS.slice(),
     finalDrive: DEFAULT_FINAL
@@ -143,6 +144,7 @@ function loadSave() {
     s.color = clamp(d.color | 0, 0, COLORS.length - 1);
     s.rim = clamp(d.rim | 0, 0, RIMS.length - 1);
     s.mute = !!d.mute;
+    s.aiLevel = clamp(d.aiLevel | 0 || 1, 1, 20);
     s.gears = sanitizeGears(d.gears);
     s.finalDrive = sanitizeFinal(d.finalDrive);
 
@@ -627,13 +629,15 @@ function pickAiShift() {
 }
 function makeAiStats(aiCarIdx) {
   const base = computeStats(emptyUp(), aiCarIdx);
-  const aiUp = {
-    engine: Math.floor(rand(0, 3)),
-    turbo: Math.floor(rand(0, 2)),
-    tire: Math.floor(rand(0, 3)),
-    gearbox: Math.floor(rand(0, 3)),
-    nitro: Math.floor(rand(0, 2))
-  };
+  const L = clamp(save.aiLevel || 1, 1, 20);
+const upMax = Math.min(MAX_LVL, 1 + L * 0.5);
+const aiUp = {
+  engine: Math.floor(rand(0, upMax + 1)),
+  turbo: Math.floor(rand(0, upMax + 1)),
+  tire: Math.floor(rand(0, upMax + 1)),
+  gearbox: Math.floor(rand(0, upMax + 1)),
+  nitro: Math.floor(rand(0, upMax + 1))
+};
   const tuned = computeStats(aiUp, aiCarIdx);
   return {
     torque: (base.torque * 0.65 + tuned.torque * 0.35) * rand(0.94, 1.04),
@@ -1304,9 +1308,10 @@ const Race = {
     const p = this.p, ai = this.ai;
     const win = !fs && p.finished && (!ai.finished || p.finishT < ai.finishT);
     const reward = fs ? 0 : (win ? WIN_REWARD + p.perfects * PERFECT_BONUS : LOSE_REWARD);
+    if (!fs) save.aiLevel = clamp((save.aiLevel || 1) + (win ? 1 : -1), 1, 20);
     save.money += reward; writeSave();
     const el = $('slipResult');
-    el.textContent = fs ? 'FALSE START!' : (win ? 'MENANG!' : 'KALAH!');
+    el.textContent = fs ? 'FALSE START!' : (win ? 'MENANG!' : 'KALAH!') + ' MUSUH LV ' + save.aiLevel;
     el.className = 'slip-result ' + (win ? 'win' : 'lose');
     $('slipReaction').textContent = (fs || this.reaction === null) ? '-.---' : this.reaction.toFixed(3) + ' s';
     $('slipTime').textContent = p.finished ? p.finishT.toFixed(2) + ' s' : '-';
