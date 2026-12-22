@@ -1394,6 +1394,7 @@ function go(name) {
   updateMoney();
   if (SCENES[name].enter) SCENES[name].enter();
 }
+document.addEventListener('click', function (e) {
 const db = e.target.closest('[data-dist]');
 if (db) {
   const d = DISTANCES[Number(db.dataset.dist)];
