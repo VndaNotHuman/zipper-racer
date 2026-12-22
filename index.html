@@ -32,6 +32,11 @@
         <button class="px-btn big green" data-action="go-race">RACE</button>
         <button class="px-btn big blue" data-action="go-garage">GARAGE</button>
         <button class="px-btn big orange" data-action="go-dyno">DYNO</button>
+        <div class="gear-presets">
+  <button class="px-btn small" data-dist="0">1/4 MILE</button>
+  <button class="px-btn small" data-dist="1">1/2 MILE</button>
+  <button class="px-btn small green" data-dist="2">1 KM</button>
+</div>
       </div>
     </div>
     <!-- Tombol mute suara -->
@@ -137,7 +142,7 @@
       </div>
       <div class="hud-block hud-dist">
         <div class="hud-label">JARAK</div>
-        <b id="distVal">0</b><small>/1000 m</small>
+        <b id="distVal">0</b><small id="distMax">/1000 m</small>
       </div>
       <div class="hud-block hud-boost">
         <div class="hud-label">BOOST</div>
@@ -160,7 +165,7 @@
     <div class="slip">
       <h2 id="slipResult" class="slip-result">MENANG</h2>
       <div class="slip-row"><span>REAKSI</span><b id="slipReaction">0.000 s</b></div>
-      <div class="slip-row"><span>WAKTU 1000m</span><b id="slipTime">0.00 s</b></div>
+      <div class="slip-row"><span id="slipDistLabel">WAKTU 1000m</span><b id="slipTime">0.00 s</b></div>
       <div class="slip-row"><span>TOP SPEED</span><b id="slipTopSpeed">0 km/h</b></div>
       <div class="slip-row"><span>HADIAH</span><b id="slipReward">$0</b></div>
       <div class="slip-buttons">
